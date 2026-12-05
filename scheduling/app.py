@@ -12,7 +12,7 @@ from domain.waitlist import Waitlist
 from domain.changes import AppointmentChangeService
 from scripts.seed import create_demo_state
 
-load_dotenv('.env.local')
+load_dotenv()
 
 
 def main():

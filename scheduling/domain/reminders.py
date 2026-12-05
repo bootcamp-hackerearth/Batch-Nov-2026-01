@@ -13,8 +13,10 @@ import datetime
 from uuid import uuid4
 
 
-STATUS = ["queued", "sent", "delivered", "failed"]
+STATUS = ["queued", "sent", "delivered", "failed", "cancelled"]
 logger = logging.getLogger(__name__)
+
+DEMO_TO_EMAIL = os.getenv("DEMO_RECEIPIENT_EMAIL")
 
 class Reminder:
 
@@ -53,7 +55,7 @@ class Reminder:
         msg = EmailMessage()
         msg["Subject"] = "Reminder"
         msg["From"] = os.getenv("EMAIL_USER")
-        msg["To"] = "asjgamz123@gmail.com"
+        msg["To"] = to_email
         msg.set_content(f"Your Appointment {self.appt_id} is scheduled at {self.appointment_at}. This is a reminder email, please do not reply.")
 
         with smtplib.SMTP("smtp.gmail.com", 587) as server:
@@ -67,7 +69,7 @@ class Reminder:
     def _send_sms_reminder(self):
         raise NotImplementedError("SMS reminders are not implemented.")
     
-    def send_reminder(self, to_email="asjgamz123@gmail.com"):
+    def send_reminder(self, to_email=DEMO_TO_EMAIL):
         if self.channel == "email":
             # self._send_email_reminder()
             self._send_gmail_reminder(to_email=to_email)
@@ -82,13 +84,25 @@ class Reminder:
 class Scheduler:
     reminder_queue: list[str]
 
-    def __init__(self, queued_reminders=None, reminders=None, appointments=None, patients=None, poll_interval=300):
+    def __init__(
+        self,
+        queued_reminders=None,
+        reminders=None,
+        appointments=None,
+        patients=None,
+        poll_interval=300,
+        waitlist=None,
+    ):
         self.queued = queued_reminders if queued_reminders is not None else []
         self.reminder_queue = self.queued
         self.reminders = reminders if reminders is not None else {}
         self.poll_interval = poll_interval
         self.appointments=appointments
         self.patients=patients
+        self.waitlist = waitlist
+
+        print(os.getenv("EMAIL_USER"))
+        print(os.getenv("EMAIL_APP_PASSWORD"))
 
         # Threading settings
         self._event = threading.Event()
@@ -106,6 +120,8 @@ class Scheduler:
 
     def run(self):
         while not self._event.is_set():
+            if self.waitlist is not None:
+                self.waitlist.expire_offers()
             self.reminder_task()
             self._event.wait(timeout=self.poll_interval)
 
@@ -114,6 +130,22 @@ class Scheduler:
             self.reminders[reminder.reminder_id] = reminder
             if reminder.reminder_id not in self.queued:
                 self.queued.append(reminder.reminder_id)
+
+    def cancel_reminders_for_appointment(self, appt_id):
+        cancelled_count = 0
+        with self._lock:
+            for reminder_id in list(self.queued):
+                reminder = self.reminders.get(reminder_id)
+                if (
+                    reminder is not None
+                    and reminder.appt_id == appt_id
+                    and reminder.status == "queued"
+                    and reminder_id not in self._in_progress
+                ):
+                    reminder.status = "cancelled"
+                    self.queued.remove(reminder_id)
+                    cancelled_count += 1
+        return cancelled_count
 
     def reminder_task(self, current_time=None):
         current_time = current_time or datetime.datetime.now()
@@ -187,9 +219,9 @@ def schedule_reminder(appt_id, appointment_date, appointment_time, queued_remind
 
 
 if __name__ == "__main__":
-    env_path = Path(__file__).resolve().parent / ".env.local"
+    env_path = Path(__file__).resolve().parent / ".env"
 
-    load_dotenv("../.env.local")
+    load_dotenv("../.env")
 
     resend.api_key = os.getenv('RESEND_MAIL_API_KEY')
     print(resend.api_key)

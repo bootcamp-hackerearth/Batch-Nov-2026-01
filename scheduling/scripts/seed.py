@@ -1,5 +1,5 @@
 # seed -> fills the memory with demo data
-
+import os
 from datetime import datetime, timedelta
 from domain.slots import Slot
 from domain.provider import Provider
@@ -37,12 +37,13 @@ def create_sample_providers():
 
 
 def create_sample_patients():
+    demo_email = os.getenv("DEMO_RECEIPIENT_EMAIL")
     sample_patients = [
         Patient(
             "Asj",
             datetime.strptime("2004-10-11", "%Y-%m-%d"),
             1122333455,
-            "asjgamz123@gmail.com"  # an existing email
+            demo_email  # an existing email
         )
     ]
 
