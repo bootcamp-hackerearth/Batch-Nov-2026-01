@@ -1,7 +1,6 @@
 import logging
 from datetime import datetime, timedelta
 
-
 NO_SHOW_GRACE_MINUTES = 15
 NO_SHOW_CONFIRM_THRESHOLD = 3
 
