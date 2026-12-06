@@ -1,6 +1,6 @@
 # F-03
 
-
+import os
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -13,9 +13,9 @@ from domain.slots import Slot
 APPOINTMENT_TYPES = {"1": "new", "2": "follow_up", "3": "procedure"}
 APPOINTMENT_CHANNELS = {"1": "portal", "2": "app", "3": "phone", "4": "walk_in"}
 
-BOOKING_WINDOW_DAYS = 90
-SAME_DAY_CUTOFF_MINUTES = 60
-CANCELLATION_CUTOFF_HOURS = 2
+BOOKING_WINDOW_DAYS = os.getenv("BOOKING_WINDOW_DAYS", 90)
+SAME_DAY_CUTOFF_MINUTES = os.getenv("SAME_DAY_CUTOFF_MINUTES", 60)
+CANCELLATION_CUTOFF_HOURS = os.getenv("CANCELLATION_CUTOFF_HOURS", 2)
 
 
 class SlotUnavailableError(ValueError):
