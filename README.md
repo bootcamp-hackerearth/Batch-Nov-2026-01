@@ -32,5 +32,6 @@ Reopened slots are offered to waiting patients with a 10-minute hold.
 ### **Reminders (F-07):**
 E-mail/SMS reminders 24 hours and 2 hours before, with patient consent.
 
-### **FHIR Interface (F-08):**
+### **FHIR Interface (F-08): **
 Appointment and Slot resources in HL7 FHIR R4 (planned).
+
