@@ -1,0 +1,51 @@
+from scheduling.api.routes.patient import patient_bp
+from scheduling.api.routes.provider import provider_bp
+from flask import Flask, jsonify
+from sqlalchemy import text
+
+from scheduling.api.routes.appointments import appointment_bp
+from scheduling.config import config
+from scheduling.database.connection import engine
+from scheduling.jobs.celery_app import celery_init_app
+
+
+def create_app(config_name="dev") -> Flask:
+
+    app = Flask(__name__)
+    app.config.from_object(config[config_name])
+
+    # Register Blueprints
+    app.register_blueprint(
+        appointment_bp,
+        url_prefix='/api/v1/appointments'
+    )
+    app.register_blueprint(patient_bp, url_prefix='/api/v1/patients')
+    # Initialize Celery
+    celery_init_app(app)
+
+    app.register_blueprint(
+        provider_bp,
+        url_prefix='/api/v1/providers'
+    )
+    # Database Health Check
+    @app.route("/api/v1/health/database", methods=["GET"])
+    def database_health():
+
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+
+            return jsonify({
+                "status": "success",
+                "message": "Flask connected to MySQL successfully"
+            }), 200
+
+        except Exception:
+            app.logger.exception("Database health check failed")
+
+            return jsonify({
+                "status": "error",
+                "message": "Database connection failed"
+            }), 500
+
+    return app

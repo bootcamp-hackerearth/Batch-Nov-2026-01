@@ -1,0 +1,18 @@
+[
+    {
+        "log_id": "549d5035-0d6b-4ff0-83e0-ba02e0e39109",
+        "appt_id": "4559ad76-ad8b-4bb6-bb1d-257e5c57b953",
+        "action": "cancelled",
+        "actor_type": "patient",
+        "reason": "patient_request",
+        "timestamp": "2026-12-04T16:03:07.092749"
+    },
+    {
+        "log_id": "30b17777-656e-4509-b6e1-9c64b0eeed8d",
+        "appt_id": "b081a178-a67e-4f51-918d-1e5a190b150b",
+        "action": "rescheduled",
+        "actor_type": "patient",
+        "reason": "Moved from SLOT003 to SLOT004",
+        "timestamp": "2026-12-04T16:05:47.098586"
+    }
+]
