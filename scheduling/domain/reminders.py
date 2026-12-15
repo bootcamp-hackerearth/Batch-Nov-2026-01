@@ -13,7 +13,7 @@ import datetime
 from uuid import uuid4
 
 
-STATUS = ["queued", "sent", "delivered", "failed", "cancelled"]
+STATUS = ["queued", "sending", "sent", "delivered", "failed", "cancelled"]
 logger = logging.getLogger(__name__)
 
 DEMO_TO_EMAIL = os.getenv("DEMO_RECEIPIENT_EMAIL")
