@@ -1,3 +1,4 @@
+from scheduling.api.routes.schedule_templates import schedule_template_bp
 from scheduling.api.routes.patient import patient_bp
 from scheduling.api.routes.provider import provider_bp
 from flask import Flask, jsonify
@@ -26,6 +27,10 @@ def create_app(config_name="dev") -> Flask:
     app.register_blueprint(
         provider_bp,
         url_prefix='/api/v1/providers'
+    )
+    app.register_blueprint(
+        schedule_template_bp,
+        url_prefix='/api/v1/schedule-templates'
     )
     # Database Health Check
     @app.route("/api/v1/health/database", methods=["GET"])
