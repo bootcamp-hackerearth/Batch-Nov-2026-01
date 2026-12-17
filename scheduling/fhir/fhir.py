@@ -1,7 +1,12 @@
-# fhir - yet to implement
-
 import json
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+
+# ==========================================
+# TIMEZONE CONFIGURATION
+# ==========================================
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 # ==========================================
@@ -18,7 +23,8 @@ APPOINTMENT_STATUS_MAP = {
 SLOT_STATUS_MAP = {
     "open": "free",
     "booked": "busy",
-    "blocked": "busy-unavailable"
+    "blocked": "busy-unavailable",
+    "offered": "busy"
 }
 
 
@@ -39,15 +45,23 @@ def format_datetime(value):
     """Convert datetime into a FHIR-compatible timestamp."""
 
     if isinstance(value, datetime):
+
+        # Database datetime values are interpreted as IST
         if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError(
-                "Date and time must include a timezone."
-            )
+            value = value.replace(tzinfo=IST)
 
         return value.isoformat()
 
     if isinstance(value, str):
-        return value
+
+        parsed_value = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+
+        if parsed_value.tzinfo is None:
+            parsed_value = parsed_value.replace(tzinfo=IST)
+
+        return parsed_value.isoformat()
 
     raise ValueError("Invalid or missing date/time value.")
 
@@ -65,13 +79,17 @@ def appointment_to_fhir(appointment, slot):
 
     patient_id = get_value(appointment, "patient_id")
     provider_id = get_value(slot, "provider_id")
+    appointment_id = get_value(appointment, "appt_id")
 
     if not patient_id or not provider_id:
         raise ValueError("Patient or provider ID is missing.")
 
-    appointment_resource = {
+    if not appointment_id:
+        raise ValueError("Appointment ID is missing.")
+
+    return {
         "resourceType": "Appointment",
-        "id": str(get_value(appointment, "appt_id")),
+        "id": str(appointment_id),
         "status": APPOINTMENT_STATUS_MAP[status],
         "start": format_datetime(get_value(slot, "start_at")),
         "end": format_datetime(get_value(slot, "end_at")),
@@ -91,8 +109,6 @@ def appointment_to_fhir(appointment, slot):
         ]
     }
 
-    return appointment_resource
-
 
 # ==========================================
 # FHIR SLOT RESOURCE
@@ -106,13 +122,17 @@ def slot_to_fhir(slot):
         raise ValueError("Invalid slot status.")
 
     provider_id = get_value(slot, "provider_id")
+    slot_id = get_value(slot, "slot_id")
 
     if not provider_id:
         raise ValueError("Provider ID is missing.")
 
-    slot_resource = {
+    if not slot_id:
+        raise ValueError("Slot ID is missing.")
+
+    return {
         "resourceType": "Slot",
-        "id": str(get_value(slot, "slot_id")),
+        "id": str(slot_id),
         "schedule": {
             "reference": f"Schedule/{provider_id}"
         },
@@ -120,8 +140,6 @@ def slot_to_fhir(slot):
         "start": format_datetime(get_value(slot, "start_at")),
         "end": format_datetime(get_value(slot, "end_at"))
     }
-
-    return slot_resource
 
 
 # ==========================================
@@ -132,6 +150,7 @@ def get_fhir_appointment(appt_id, appointments, slots):
 
     if isinstance(appointments, dict):
         appointment = appointments.get(appt_id)
+
     else:
         appointment = next(
             (
@@ -148,6 +167,7 @@ def get_fhir_appointment(appt_id, appointments, slots):
 
     if isinstance(slots, dict):
         slot = slots.get(slot_id)
+
     else:
         slot = next(
             (
@@ -171,6 +191,7 @@ def get_fhir_slots(provider_id, slots):
 
     if isinstance(slots, dict):
         slot_list = list(slots.values())
+
     else:
         slot_list = slots
 
@@ -197,6 +218,7 @@ def get_fhir_slots(provider_id, slots):
 # ==========================================
 
 def display_fhir_json(resource):
+
     print("\n" + "=" * 50)
     print("FHIR R4 RESOURCE")
     print("=" * 50)
@@ -206,6 +228,13 @@ def display_fhir_json(resource):
     print("Status        :", resource.get("status", "N/A"))
 
     print("\nFULL JSON:")
-    print(json.dumps(resource, indent=4, ensure_ascii=False))
+
+    print(
+        json.dumps(
+            resource,
+            indent=4,
+            ensure_ascii=False
+        )
+    )
 
     print("=" * 50)

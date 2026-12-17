@@ -3,6 +3,7 @@ from scheduling.api.routes.slots import slot_bp
 from scheduling.api.routes.schedule_templates import schedule_template_bp
 from scheduling.api.routes.patient import patient_bp
 from scheduling.api.routes.provider import provider_bp
+from scheduling.api.routes.fhir import fhir_bp
 
 from flask import Flask, jsonify
 from sqlalchemy import text
@@ -46,6 +47,12 @@ def create_app(config_name="dev") -> Flask:
     app.register_blueprint(
         waitlist_bp,
         url_prefix='/api/v1/waitlist'
+    )
+
+    # FHIR Blueprint
+    app.register_blueprint(
+        fhir_bp,
+        url_prefix='/fhir/R4'
     )
 
     # Database Health Check

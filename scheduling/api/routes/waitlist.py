@@ -11,17 +11,23 @@ from scheduling.database.models import (
     Provider,
     Slot,
     WaitlistEntry,
-    AuditLog
+    AuditLog,
+    Appointment
 )
-# F-06: OFFER REOPENED SLOT TO WAITLIST
+
+# F-06: WAITLIST CONFIGURATION
+
 OFFER_HOLD_MINUTES = 10
 
+waitlist_bp = Blueprint('waitlist', __name__)
 
-def offer_reopened_slot(session, slot, now=None):
+
+# F-06: OFFER REOPENED SLOT TO WAITLIST
+
+def offer_reopened_slot(session, slot, now=None, exclude_entry_id=None):
 
     now = now or datetime.now()
 
-    # Only offer slots that are open
     if slot.status != "open":
         return None
 
@@ -29,7 +35,7 @@ def offer_reopened_slot(session, slot, now=None):
         return None
 
     # Find matching waiting entries
-    entries = session.execute(
+    query = (
         select(WaitlistEntry)
         .where(
             WaitlistEntry.status == "waiting",
@@ -37,6 +43,16 @@ def offer_reopened_slot(session, slot, now=None):
             WaitlistEntry.preferred_from <= slot.start_at,
             WaitlistEntry.preferred_to >= slot.start_at
         )
+    )
+
+    # Exclude the entry whose previous offer expired
+    if exclude_entry_id:
+        query = query.where(
+            WaitlistEntry.entry_id != exclude_entry_id
+        )
+
+    entries = session.execute(
+        query
         .order_by(
             WaitlistEntry.priority.asc(),
             WaitlistEntry.created_at.asc()
@@ -44,41 +60,43 @@ def offer_reopened_slot(session, slot, now=None):
         .with_for_update()
     ).scalars().all()
 
-    # No matching patient
     if not entries:
         return None
 
-    # Select the highest-priority, oldest entry
+    # Select highest-priority, oldest entry
     entry = entries[0]
 
-    # Offer the slot for 10 minutes
+    # Offer slot for 10 minutes
     entry.status = "offered"
     entry.offered_slot_id = slot.slot_id
     entry.offer_expires_at = (
         now + timedelta(minutes=OFFER_HOLD_MINUTES)
     )
 
-    # Hold the slot
+    # Hold slot
     slot.status = "offered"
 
-    # Record the offer in audit log
-    audit = AuditLog(
-        actor="system",
-        action="offer",
-        entity="waitlist",
-        entity_id=entry.entry_id,
-        at=now,
-        detail={
-            "slot_id": slot.slot_id,
-            "patient_id": entry.patient_id,
-            "offer_expires_at": entry.offer_expires_at.isoformat()
-        }
+    # Record offer in audit log
+    session.add(
+        AuditLog(
+            actor="system",
+            action="offer",
+            entity="waitlist",
+            entity_id=entry.entry_id,
+            at=now,
+            detail={
+                "slot_id": slot.slot_id,
+                "patient_id": entry.patient_id,
+                "offer_expires_at": entry.offer_expires_at.isoformat()
+            }
+        )
     )
 
-    session.add(audit)
-
     return entry
+
+
 # F-06: EXPIRE WAITLIST OFFERS
+
 def expire_offers(session, now=None):
 
     now = now or datetime.now()
@@ -107,7 +125,7 @@ def expire_offers(session, now=None):
         if not offered_slot_id:
             continue
 
-        # Find and lock the offered slot
+        # Find and lock offered slot
         slot = session.execute(
             select(Slot)
             .where(Slot.slot_id == offered_slot_id)
@@ -117,20 +135,22 @@ def expire_offers(session, now=None):
         if not slot:
             continue
 
-        # Offer the reopened slot to the next eligible patient
+        # Offer slot to next eligible patient
         if slot.status == "offered":
+
             slot.status = "open"
 
             next_entry = offer_reopened_slot(
                 session,
                 slot,
-                now
+                now,
+                exclude_entry_id=entry.entry_id
             )
 
             if next_entry:
                 new_offers.append(next_entry)
 
-        # Record expiry in audit log
+        # Record expiration in audit log
         session.add(
             AuditLog(
                 actor="system",
@@ -147,11 +167,10 @@ def expire_offers(session, now=None):
     return new_offers
 
 
-waitlist_bp = Blueprint('waitlist', __name__)
+# CONVERT WAITLIST ENTRY INTO JSON
 
-
-# Convert waitlist entry into JSON
 def waitlist_to_dict(entry):
+
     return {
         "entry_id": entry.entry_id,
         "patient_id": entry.patient_id,
@@ -179,6 +198,7 @@ def waitlist_to_dict(entry):
 
 
 # CREATE WAITLIST ENTRY
+
 @waitlist_bp.route('', methods=['POST'])
 def create_waitlist_entry():
 
@@ -222,7 +242,6 @@ def create_waitlist_entry():
     session = SessionLocal()
 
     try:
-        # Check patient
         patient = session.query(Patient).filter_by(
             patient_id=patient_id
         ).first()
@@ -232,7 +251,6 @@ def create_waitlist_entry():
                 "error": "Patient not found"
             }), 404
 
-        # Check provider
         provider = session.query(Provider).filter_by(
             provider_id=provider_id
         ).first()
@@ -242,7 +260,6 @@ def create_waitlist_entry():
                 "error": "Provider not found"
             }), 404
 
-        # Create waitlist entry
         entry = WaitlistEntry(
             entry_id=str(uuid4()),
             patient_id=patient_id,
@@ -282,6 +299,7 @@ def create_waitlist_entry():
 
 
 # GET ALL WAITLIST ENTRIES
+
 @waitlist_bp.route('', methods=['GET'])
 def list_waitlist_entries():
 
@@ -309,6 +327,7 @@ def list_waitlist_entries():
 
 
 # GET WAITLIST ENTRY BY ID
+
 @waitlist_bp.route('/<string:entry_id>', methods=['GET'])
 def get_waitlist_entry(entry_id):
 
@@ -338,6 +357,7 @@ def get_waitlist_entry(entry_id):
 
 
 # UPDATE WAITLIST ENTRY
+
 @waitlist_bp.route('/<string:entry_id>', methods=['PUT'])
 def update_waitlist_entry(entry_id):
 
@@ -371,6 +391,7 @@ def update_waitlist_entry(entry_id):
             )
 
         if "priority" in data:
+
             if data["priority"] not in [1, 2]:
                 return jsonify({
                     "error": "Priority must be 1 or 2"
@@ -412,6 +433,7 @@ def update_waitlist_entry(entry_id):
 
 
 # DELETE WAITLIST ENTRY
+
 @waitlist_bp.route('/<string:entry_id>', methods=['DELETE'])
 def delete_waitlist_entry(entry_id):
 
@@ -442,7 +464,10 @@ def delete_waitlist_entry(entry_id):
 
     finally:
         session.close()
+
+
 # F-06: ACCEPT WAITLIST OFFER
+
 @waitlist_bp.route('/<string:entry_id>/accept', methods=['POST'])
 def accept_waitlist_offer(entry_id):
 
@@ -502,15 +527,12 @@ def accept_waitlist_offer(entry_id):
                 "error": "Slot not found"
             }), 404
 
-        # Verify slot is still offered
         if slot.status != "offered":
             return jsonify({
                 "error": "Slot is no longer available"
             }), 409
 
         # Create appointment
-        from scheduling.database.models import Appointment
-
         appointment = Appointment(
             appt_id=str(uuid4()),
             patient_id=entry.patient_id,
@@ -525,7 +547,6 @@ def accept_waitlist_offer(entry_id):
 
         # Update slot and waitlist status
         slot.status = "booked"
-
         entry.status = "booked"
 
         session.add(appointment)

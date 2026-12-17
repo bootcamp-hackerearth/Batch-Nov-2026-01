@@ -16,7 +16,7 @@ def failure(message: str, code: int = 400):
 auth_bp = Blueprint("auth",__name__)
 
 # api/v1/auth/login?user=admin/patient/provider
-@auth_bp.route("/login", method=["POST"])
+@auth_bp.route("/login", methods=["POST"])
 def login():
     user_type = request.args.get('user')
 

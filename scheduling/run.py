@@ -13,6 +13,7 @@ environment = "dev"
 app = create_app(environment)
 
 PORT = 5000
+DEBUG = True
 
 
 def start_scheduler():
@@ -52,10 +53,10 @@ if __name__ == "__main__":
 
     # Prevent duplicate schedulers when Flask debug reloader is enabled
     if (
-        not app.debug
+        not DEBUG
         or os.environ.get("WERKZEUG_RUN_MAIN") == "true"
     ):
         scheduler = start_scheduler()
         atexit.register(lambda: scheduler.shutdown(wait=False))
 
-    app.run(debug=True, port=PORT)
+    app.run(debug=DEBUG, port=PORT)
