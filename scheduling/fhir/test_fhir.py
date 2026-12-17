@@ -2,7 +2,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from fhir.fhir import (
+from scheduling.fhir.fhir import (
     appointment_to_fhir,
     slot_to_fhir,
     get_fhir_appointment,

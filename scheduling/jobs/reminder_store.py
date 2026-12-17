@@ -22,7 +22,7 @@ def insert_reminder(
     recipient_email: str | None,
     channel: str = "email",
 ) -> str:
-    """Persist a reminder for the Celery worker and return its generated ID."""
+    """Persist a reminder for background processing and return its generated ID."""
     reminder_id = str(uuid4())
     with get_engine().begin() as connection:
         connection.execute(

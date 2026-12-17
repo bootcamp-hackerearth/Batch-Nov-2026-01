@@ -3,10 +3,10 @@ import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from domain.slots import Slot, search_slots
-from domain.booking import book_appointment, cancel_patient_appointment
-from domain.provider import Provider
-from domain.waitlist import Waitlist
+from scheduling.domain.slots import Slot, search_slots
+from scheduling.domain.booking import book_appointment, cancel_patient_appointment
+from scheduling.domain.provider import Provider
+from scheduling.domain.waitlist import Waitlist
 
 
 class TestPatientScheduling(unittest.TestCase):

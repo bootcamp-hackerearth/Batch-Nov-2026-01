@@ -1,41 +1,33 @@
-from celery import shared_task
+import logging
 
 from googleapiclient.errors import HttpError
 
 from api.services.gmail_service import send_gmail
 
-@shared_task
+
+logger = logging.getLogger(__name__)
+
+
 def send_email_smtp(recipient, subject, message):
-    print(f"Sending email to {recipient}")
+    logger.info("Sending email to %s", recipient)
 
     return {
         "status": "success",
-        "receipient": recipient
+        "recipient": recipient
     }
 
-@shared_task(
-        bind = True,
-        max_retries = 5,
-        name = "scheduling.jobs.tasks.email_tasks.send_email"
-)
-def send_email(self,recipient,subject,body,html_body = None):
+
+def send_email(recipient, subject, body, html_body=None):
     try:
         result = send_gmail(
-            recipient = recipient,
-            subject = subject,
-            body = body,
-            html_body = html_body
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            html_body=html_body
         )
 
         return result
-    
-    except HttpError as error:
-        status = error.resp.status
 
-        if status in (429, 500, 502, 503, 504):
-
-            raise self.retry(
-                exc = error,
-                countdown = 60
-            )
-    
+    except HttpError:
+        logger.exception("Failed to send email to %s", recipient)
+        raise

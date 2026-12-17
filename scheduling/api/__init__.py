@@ -1,13 +1,15 @@
+from scheduling.api.routes.waitlist import waitlist_bp
+from scheduling.api.routes.slots import slot_bp
 from scheduling.api.routes.schedule_templates import schedule_template_bp
 from scheduling.api.routes.patient import patient_bp
 from scheduling.api.routes.provider import provider_bp
+
 from flask import Flask, jsonify
 from sqlalchemy import text
 
 from scheduling.api.routes.appointments import appointment_bp
 from scheduling.config import config
 from scheduling.database.connection import engine
-from scheduling.jobs.celery_app import celery_init_app
 
 
 def create_app(config_name="dev") -> Flask:
@@ -20,18 +22,32 @@ def create_app(config_name="dev") -> Flask:
         appointment_bp,
         url_prefix='/api/v1/appointments'
     )
-    app.register_blueprint(patient_bp, url_prefix='/api/v1/patients')
-    # Initialize Celery
-    celery_init_app(app)
+
+    app.register_blueprint(
+        patient_bp,
+        url_prefix='/api/v1/patients'
+    )
 
     app.register_blueprint(
         provider_bp,
         url_prefix='/api/v1/providers'
     )
+
     app.register_blueprint(
         schedule_template_bp,
         url_prefix='/api/v1/schedule-templates'
     )
+
+    app.register_blueprint(
+        slot_bp,
+        url_prefix='/api/v1/slots'
+    )
+
+    app.register_blueprint(
+        waitlist_bp,
+        url_prefix='/api/v1/waitlist'
+    )
+
     # Database Health Check
     @app.route("/api/v1/health/database", methods=["GET"])
     def database_health():

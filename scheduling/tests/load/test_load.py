@@ -3,8 +3,8 @@ import time
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
-from domain.slots import Slot, search_slots
-from domain.provider import Provider
+from scheduling.domain.slots import Slot, search_slots
+from scheduling.domain.provider import Provider
 
 
 class TestSlotSearchLoad(unittest.TestCase):

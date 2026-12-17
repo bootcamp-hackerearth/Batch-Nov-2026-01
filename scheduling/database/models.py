@@ -101,7 +101,7 @@ class Appointment(Base):
     appt_id: Mapped[str] = mapped_column(String(64), primary_key=True)
 
     slot_id: Mapped[str | None] = mapped_column(
-        String(64), ForeignKey("slot.slot_id"), unique=True
+        String(64), ForeignKey("slot.slot_id")
     )
 
     patient_id: Mapped[str | None] = mapped_column(
@@ -141,7 +141,7 @@ class WaitlistEntry(Base):
     offer_expires_at: Mapped[DateTime | None] = mapped_column(DateTime)
 
     created_at: Mapped[DateTime | None] = mapped_column(
-        DateTime, server_default=text("CURRENT_TIMESTAMP(6)")
+        DateTime, server_default=text("CURRENT_TIMESTAMP")
     )
 
     offered_slot_id: Mapped[str | None] = mapped_column(
