@@ -5,6 +5,7 @@ from scheduling.api.routes.schedule_templates import schedule_template_bp
 from scheduling.api.routes.patient import patient_bp
 from scheduling.api.routes.provider import provider_bp
 from scheduling.api.routes.fhir import fhir_bp
+from scheduling.api.routes.dashboard import dashboard_bp
 
 from flask import Flask, jsonify
 from sqlalchemy import text
@@ -15,8 +16,11 @@ from scheduling.database.connection import engine
 
 
 def create_app(config_name="dev") -> Flask:
-
-    app = Flask(__name__)
+    app = Flask(
+        __name__,
+        template_folder="../templates",
+        static_folder="../static"
+    )
     app.config.from_object(config[config_name])
 
     # Register Blueprints
@@ -59,6 +63,10 @@ def create_app(config_name="dev") -> Flask:
     app.register_blueprint(
         admin_bp,
         url_prefix='/api/v1/admin'
+    )
+    # Admin Dashboard Blueprint
+    app.register_blueprint(
+        dashboard_bp
     )
 
     # Database Health Check
