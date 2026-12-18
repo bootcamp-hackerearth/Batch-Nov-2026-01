@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify
 from sqlalchemy import select
 
 from database.connection import SessionLocal
-from models.db_models import Appointment, Slot, AuditLog
+from models.sprint2_models import Appointment, Slot, AuditLog
 
 
 changes_api = Blueprint("changes_api", __name__)
@@ -199,7 +199,9 @@ def reschedule_appointment(appt_id):
             new_slot.status = "booked"
 
             # Update appointment
+            # Update appointment
             appointment.slot_id = new_slot_id
+            appointment.status = "rescheduled"
 
             # Record the rescheduling
             session.add(AuditLog(

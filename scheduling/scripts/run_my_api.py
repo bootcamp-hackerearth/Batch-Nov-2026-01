@@ -2,24 +2,41 @@
 import sys
 from pathlib import Path
 from flask import Flask
-from importlib.util import spec_from_file_location, module_from_spec
 
-# Find the scheduling project directory
-project_root = Path(__file__).resolve().parent.parent
+# Get the main scheduling project folder
+project_root = Path(__file__).resolve().parents[1]
 
-# Allow Python to find database, models and domain packages
+# Add project folder to Python import path
 sys.path.insert(0, str(project_root))
 
-# Load your API file directly
-api_file = project_root / "api" / "routes" / "changes_api.py"
+# Check folder locations
+print("Project root:", project_root)
+print("Services folder exists:", (project_root / "services").is_dir())
+print("Services init exists:", (project_root / "services" / "__init__.py").is_file())
 
-spec = spec_from_file_location("my_changes_api", api_file)
-module = module_from_spec(spec)
-spec.loader.exec_module(module)
+# Import all blueprints
+from api.routes.appointment_booking import booking_bp
+from api.routes.changes_api import changes_api
+from api.routes.patient import patient_bp
+from api.routes.provider import provider_bp
+from api.routes.slots import slot_bp
+from api.routes.waitlist import waitlist_bp
+from api.routes.reminders import reminder_bp
+from api.routes.admin import admin_bp
 
-# Create Flask application
 app = Flask(__name__)
-app.register_blueprint(module.changes_api)
+
+# Register all blueprints
+app.register_blueprint(changes_api)
+
+app.register_blueprint(patient_bp, url_prefix="/api/v1/patients")
+app.register_blueprint(provider_bp, url_prefix="/api/v1/providers")
+app.register_blueprint(slot_bp, url_prefix="/api/v1/slots")
+app.register_blueprint(waitlist_bp, url_prefix="/api/v1/waitlist")
+app.register_blueprint(reminder_bp, url_prefix="/api/v1/reminders")
+app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
+
+app.register_blueprint(booking_bp, url_prefix="/api/v1/appointments")
 
 if __name__ == "__main__":
     app.run(debug=True, port=5001)
