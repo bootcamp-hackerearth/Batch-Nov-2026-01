@@ -1,3 +1,4 @@
+from scheduling.api.routes.admin import admin_bp
 from scheduling.api.routes.waitlist import waitlist_bp
 from scheduling.api.routes.slots import slot_bp
 from scheduling.api.routes.schedule_templates import schedule_template_bp
@@ -53,6 +54,11 @@ def create_app(config_name="dev") -> Flask:
     app.register_blueprint(
         fhir_bp,
         url_prefix='/fhir/R4'
+    )
+    # Appointment Statistics Blueprint
+    app.register_blueprint(
+        admin_bp,
+        url_prefix='/api/v1/admin'
     )
 
     # Database Health Check
