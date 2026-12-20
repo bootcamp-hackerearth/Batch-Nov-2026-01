@@ -10,3 +10,5 @@ audit_logs.json
 
 credentials.json
 token.json
+
+celerybeat-schedule*
