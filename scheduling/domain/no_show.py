@@ -1,85 +1,92 @@
 import logging
 from datetime import datetime, timedelta
 
+from scheduling.extensions import db
+from scheduling.models import AppointmentModel, SlotModel, PatientModel, AuditLogModel
+
 NO_SHOW_GRACE_MINUTES = 15
 NO_SHOW_CONFIRM_THRESHOLD = 3
 
 logger = logging.getLogger(__name__)
 
 
-class NoShowHandler:
-    def __init__(self, appointments, slots, patients, scheduler=None):
-        self.appointments = appointments
-        self.slots = slots
-        self.patients = patients
-        self.scheduler = scheduler
+def mark_no_shows(now=None):
+    now = now or datetime.now()
+    marked = []
 
-    def _get_slot(self, slot_id):
-        slot = next((item for item in self.slots if item.slot_id == slot_id), None)
-        if slot is None:
-            raise ValueError(f"Slot {slot_id} was not found.")
-        return slot
+    appointments = db.session.execute(
+        db.select(AppointmentModel)
+        .join(SlotModel, AppointmentModel.slot_id == SlotModel.slot_id)
+        .where(
+            AppointmentModel.status == "booked",
+            SlotModel.end_at <= now - timedelta(minutes=NO_SHOW_GRACE_MINUTES)
+        )
+        .with_for_update()
+    ).scalars().all()
 
-    def _cancel_pending_reminders(self, appt_id):
-        if self.scheduler is not None:
-            return self.scheduler.cancel_reminders_for_appointment(appt_id)
-        return 0
+    for appointment in appointments:
+        slot = db.session.get(SlotModel, appointment.slot_id)
+        patient = db.session.get(PatientModel, appointment.patient_id)
 
-    def mark_no_shows(self, now=None):
-        now = now if now is not None else datetime.now()
-        marked = []
-
-        for appt_id, appointment in self.appointments.items():
-            if appointment["status"] != "booked":
-                continue
-
-            slot = self._get_slot(appointment["slot_id"])
-            if now < slot.end_at + timedelta(minutes=NO_SHOW_GRACE_MINUTES):
-                continue
-
-            patient_id = appointment["patient_id"]
-            if patient_id not in self.patients:
-                raise ValueError(f"Patient {patient_id} was not found.")
-
-            appointment["status"] = "no_show"
-            slot.status = "open"
-            self._cancel_pending_reminders(appt_id)
-            marked.append(appointment)
-            logger.info("Appointment %s marked as a no-show.", appt_id)
-
-        for patient_id in {appointment["patient_id"] for appointment in marked}:
-            self.count_no_shows(patient_id, now)
-
-        return marked
-
-    def count_no_shows(self, patient_id, now=None):
-        patient = self.patients.get(patient_id)
         if patient is None:
-            raise ValueError(f"Patient {patient_id} was not found.")
+            continue
 
-        now = now if now is not None else datetime.now()
-        one_year_ago = now - timedelta(days=365)
-        count = 0
+        appointment.status = "no_show"
+        slot.status = "open"
 
-        for appointment in self.appointments.values():
-            if (
-                appointment["patient_id"] != patient_id
-                or appointment["status"] != "no_show"
-            ):
-                continue
+        db.session.add(AuditLogModel(
+            actor="system",
+            action="no_show",
+            entity="appointment",
+            entity_id=appointment.appt_id,
+            detail={"patient_id": appointment.patient_id}
+        ))
 
-            slot = self._get_slot(appointment["slot_id"])
-            if one_year_ago <= slot.start_at <= now:
-                count += 1
+        marked.append(appointment.appt_id)
+        logger.info("Appointment %s marked as no-show", appointment.appt_id)
 
-        patient.no_show_count_12m = count
-        return count
+    db.session.flush()
 
-    def needs_staff_confirmation(self, patient_id, now=None):
-        return self.count_no_shows(patient_id, now) >= NO_SHOW_CONFIRM_THRESHOLD
+    patient_ids = {a.patient_id for a in appointments}
 
-    def is_no_show(self, appt_id):
-        appointment = self.appointments.get(appt_id)
-        if appointment is None:
-            raise ValueError(f"Appointment {appt_id} was not found.")
-        return appointment["status"] == "no_show"
+    for patient_id in patient_ids:
+        count_no_shows(patient_id, now)
+
+    db.session.commit()
+    return marked
+
+
+def count_no_shows(patient_id, now=None):
+    now = now or datetime.now()
+    one_year_ago = now - timedelta(days=365)
+
+    patient = db.session.get(PatientModel, patient_id)
+    if patient is None:
+        raise ValueError("Patient not found")
+
+    count = db.session.execute(
+        db.select(db.func.count(AppointmentModel.appt_id))
+        .join(SlotModel, AppointmentModel.slot_id == SlotModel.slot_id)
+        .where(
+            AppointmentModel.patient_id == patient_id,
+            AppointmentModel.status == "no_show",
+            SlotModel.start_at >= one_year_ago,
+            SlotModel.start_at <= now
+        )
+    ).scalar_one()
+
+    patient.no_show_count_12m = count
+    db.session.commit()
+    return count
+
+
+def needs_staff_confirmation(patient_id, now=None):
+    return count_no_shows(patient_id, now) >= NO_SHOW_CONFIRM_THRESHOLD
+
+
+def is_no_show(appt_id):
+    appointment = db.session.get(AppointmentModel, appt_id)
+    if appointment is None:
+        raise ValueError("Appointment not found")
+
+    return appointment.status == "no_show"

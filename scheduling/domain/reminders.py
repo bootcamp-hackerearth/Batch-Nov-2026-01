@@ -1,230 +1,286 @@
- #F-07
 
+from datetime import datetime, timedelta
+
+from scheduling.extensions import db
+from scheduling.models import (
+    ReminderModel,
+    AppointmentModel,
+    SlotModel,
+    PatientModel,
+)
 import os
+from scheduling.api.services.gmail_service import send_gmail
 import logging
-import smtplib
 from email.message import EmailMessage
-from pathlib import Path
-import resend
-from resend.exceptions import ResendError
-from dotenv import load_dotenv
-import threading
-import datetime
-from uuid import uuid4
+import requests
+
+REMINDER_OFFSETS = [24, 2]
 
 
-STATUS = ["queued", "sent", "delivered", "failed", "cancelled"]
-logger = logging.getLogger(__name__)
+def schedule_reminders(appt_id):
+    appointment = db.session.get(AppointmentModel, appt_id)
 
-DEMO_TO_EMAIL = os.getenv("DEMO_RECEIPIENT_EMAIL")
+    if appointment is None:
+        raise ValueError("Appointment not found")
 
-class Reminder:
+    if appointment.status != "booked":
+        raise ValueError("Appointment is not active")
 
-    def __init__(self, appt_id, scheduled_at, channel="email", status="queued", appointment_at=None):
-        self._reminder_id = str(uuid4())
-        self.appt_id = appt_id
-        self.channel = channel
-        self.scheduled_at = scheduled_at
-        self.appointment_at = appointment_at if appointment_at is not None else scheduled_at
-        self.sent_at = None
-        self.status = status
-        self.attempts = 0
+    patient = db.session.get(PatientModel, appointment.patient_id)
+    slot = db.session.get(SlotModel, appointment.slot_id)
 
-    @property
-    def reminder_id(self):
-        return self._reminder_id
-        
-    @reminder_id.setter
-    def patient_id(self, value):
-        if self._reminder_id is not None:
-            raise ValueError("Reminder Id already defined, cannot change the value.")
-        self._reminder_id = value
+    if patient is None or slot is None:
+        raise ValueError("Patient or slot not found")
 
-    def _send_email_reminder(self):
-        params: resend.Emails.SendParams = {
-            "from": "NoReply <allanjoe2020@gmail.com>",
-            "to": ["manmohanselvam1110@gmail.com"],
-            "subject": "Reminder for your appointment",
-            "html": f"Your Appointment {self.appt_id} is scheduled at <strong>{self.appointment_at}</strong>!! This is a reminder email, please do not reply."
-        }
+    channels = []
 
-        resend.Emails.send(params)
+    if patient.consent_email and patient.email:
+        channels.append("email")
+
+    if patient.consent_sms and patient.mobile_e164:
+        channels.append("sms")
+
+    created = []
+
+    for hours in REMINDER_OFFSETS:
+        scheduled_at = slot.start_at - timedelta(hours=hours)
+
+        for channel in channels:
+            existing = db.session.execute(
+                db.select(ReminderModel).where(
+                    ReminderModel.appt_id == appt_id,
+                    ReminderModel.channel == channel,
+                    ReminderModel.scheduled_at == scheduled_at,
+                )
+            ).scalar_one_or_none()
+
+            if existing is None:
+                reminder = ReminderModel(
+                    appt_id=appt_id,
+                    channel=channel,
+                    scheduled_at=scheduled_at,
+                    status="queued",
+                    attempts=0,
+                )
+                db.session.add(reminder)
+                created.append(reminder)
+
+    db.session.commit()
+    return created
 
 
-    def _send_gmail_reminder(self, to_email):
-        msg = EmailMessage()
-        msg["Subject"] = "Reminder"
-        msg["From"] = os.getenv("EMAIL_USER")
-        msg["To"] = to_email
-        msg.set_content(f"Your Appointment {self.appt_id} is scheduled at {self.appointment_at}. This is a reminder email, please do not reply.")
+def cancel_reminders_for_appointment(appt_id):
+    reminders = db.session.execute(
+        db.select(ReminderModel).where(
+            ReminderModel.appt_id == appt_id,
+            ReminderModel.status == "queued",
+        )
+    ).scalars().all()
 
-        with smtplib.SMTP("smtp.gmail.com", 587) as server:
-            server.starttls()
-            server.login(
-                os.getenv("EMAIL_USER"),
-                os.getenv("EMAIL_APP_PASSWORD")
+    for reminder in reminders:
+        reminder.status = "cancelled"
+
+    db.session.commit()
+    return len(reminders)
+
+def send_email_reminder(reminder, patient, slot):
+    return send_gmail(
+        recipient=patient.email,
+        subject="Healthcare Appointment Reminder",
+        body=(
+            f"Hello {patient.full_name},\n\n"
+            "This is a reminder about your upcoming appointment.\n"
+            f"Appointment date: {slot.start_at:%d-%m-%Y}\n"
+            f"Appointment time: {slot.start_at:%I:%M %p}\n\n"
+            "Please contact your clinic if you need assistance."
+        )
+    )
+
+def send_sms_reminder(reminder, patient, slot):
+    api_key = os.getenv("TEXTBEE_API_KEY")
+    device_id = os.getenv("TEXTBEE_DEVICE_ID")
+
+    if not api_key or not device_id:
+        raise ValueError("TextBee credentials are not configured")
+
+    url = f"https://api.textbee.dev/api/v1/gateway/devices/{device_id}/send-sms"
+
+    headers = {
+        "x-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+
+    payload = {
+        "recipients": [patient.mobile_e164],
+        "message": (
+            f"Hello {patient.full_name}, reminder: "
+            f"your healthcare appointment is scheduled for "
+            f"{slot.start_at.strftime('%d-%m-%Y')} at "
+            f"{slot.start_at.strftime('%I:%M %p')}."
+        ),
+    }
+
+    response = requests.post(
+        url,
+        headers=headers,
+        json=payload,
+        timeout=20,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def process_due_email_reminders(now=None):
+    now = now or datetime.now()
+
+    reminders = db.session.execute(
+        db.select(ReminderModel).where(
+            ReminderModel.channel == "email",
+            ReminderModel.status == "queued",
+            ReminderModel.scheduled_at <= now,
+            ReminderModel.attempts < 3,
+        )
+    ).scalars().all()
+
+    results = []
+
+    for reminder in reminders:
+        reminder.attempts += 1
+
+        try:
+            appointment = db.session.get(
+                AppointmentModel, reminder.appt_id
             )
-            server.send_message(msg)
 
-    def _send_sms_reminder(self):
-        raise NotImplementedError("SMS reminders are not implemented.")
-    
-    def send_reminder(self, to_email=DEMO_TO_EMAIL):
-        if self.channel == "email":
-            # self._send_email_reminder()
-            self._send_gmail_reminder(to_email=to_email)
-        elif self.channel == "sms":
-            self._send_sms_reminder()
-        else:
-            raise ValueError(f"Unsupported reminder channel: {self.channel}")
+            if appointment is None or appointment.status != "booked":
+                reminder.status = "cancelled"
+                results.append({
+                    "reminder_id": reminder.reminder_id,
+                    "status": "cancelled",
+                })
+                continue
 
-    def _get_appointment_info(self):
-        pass
+            patient = db.session.get(
+                PatientModel, appointment.patient_id
+            )
+            slot = db.session.get(SlotModel, appointment.slot_id)
 
-class Scheduler:
-    reminder_queue: list[str]
+            if patient is None or slot is None:
+                raise ValueError("Patient or slot not found")
 
-    def __init__(
-        self,
-        queued_reminders=None,
-        reminders=None,
-        appointments=None,
-        patients=None,
-        poll_interval=300,
-        waitlist=None,
-    ):
-        self.queued = queued_reminders if queued_reminders is not None else []
-        self.reminder_queue = self.queued
-        self.reminders = reminders if reminders is not None else {}
-        self.poll_interval = poll_interval
-        self.appointments=appointments
-        self.patients=patients
-        self.waitlist = waitlist
+            if not patient.consent_email or not patient.email:
+                reminder.status = "cancelled"
+                results.append({
+                    "reminder_id": reminder.reminder_id,
+                    "status": "cancelled",
+                })
+                continue
 
-        print(os.getenv("EMAIL_USER"))
-        print(os.getenv("EMAIL_APP_PASSWORD"))
+            send_email_reminder(reminder, patient, slot)
 
-        # Threading settings
-        self._event = threading.Event()
-        self._lock = threading.Lock()
-        self._in_progress = set()
-        self._thread = threading.Thread(target=self.run, daemon=True)
+            reminder.status = "sent"
+            reminder.sent_at = now
 
-    def start(self):
-        self._thread.start()
+            results.append({
+                "reminder_id": reminder.reminder_id,
+                "status": "sent",
+            })
 
-    def stop(self, timeout=None):
-        self._event.set()
-        if self._thread.is_alive() and threading.current_thread() is not self._thread:
-            self._thread.join(timeout)
+        except Exception:
+            logging.exception(
+                "Email reminder failed: %s",
+                reminder.reminder_id,
+            )
 
-    def run(self):
-        while not self._event.is_set():
-            if self.waitlist is not None:
-                self.waitlist.expire_offers()
-            self.reminder_task()
-            self._event.wait(timeout=self.poll_interval)
+            if reminder.attempts >= 3:
+                reminder.status = "failed"
+            else:
+                reminder.scheduled_at = now + timedelta(minutes=5)
 
-    def add_reminder(self, reminder):
-        with self._lock:
-            self.reminders[reminder.reminder_id] = reminder
-            if reminder.reminder_id not in self.queued:
-                self.queued.append(reminder.reminder_id)
+            results.append({
+                "reminder_id": reminder.reminder_id,
+                "status": reminder.status,
+                "attempts": reminder.attempts,
+            })
 
-    def cancel_reminders_for_appointment(self, appt_id):
-        cancelled_count = 0
-        with self._lock:
-            for reminder_id in list(self.queued):
-                reminder = self.reminders.get(reminder_id)
-                if (
-                    reminder is not None
-                    and reminder.appt_id == appt_id
-                    and reminder.status == "queued"
-                    and reminder_id not in self._in_progress
-                ):
-                    reminder.status = "cancelled"
-                    self.queued.remove(reminder_id)
-                    cancelled_count += 1
-        return cancelled_count
+        db.session.commit()
 
-    def reminder_task(self, current_time=None):
-        current_time = current_time or datetime.datetime.now()
-        due_reminders = []
-
-        with self._lock:
-            for reminder_id in list(self.queued):
-                reminder = self.reminders.get(reminder_id)
-
-                if reminder is None or reminder.status != "queued":
-                    self.queued.remove(reminder_id)
-                elif (
-                    current_time >= reminder.scheduled_at
-                    and reminder_id not in self._in_progress
-                ):
-                    self._in_progress.add(reminder_id)
-                    due_reminders.append((reminder_id, reminder))
-
-        for reminder_id, reminder in due_reminders:
-            try:
-                appt_id = reminder.appt_id
-                appointment = self.appointments.get(appt_id, None)
-                if not appointment:
-                    raise ValueError("Appointment Not Found")
-                patient_id = appointment["patient_id"]
-
-                patient = self.patients.get(patient_id, None)
-
-                if not patient:
-                    raise ValueError("Patient Not Found")
-
-                patient_email = patient.email if patient.email else None
-
-                reminder.send_reminder(to_email=patient_email)
-            except (smtplib.SMTPException, OSError, ResendError, NotImplementedError):
-                with self._lock:
-                    reminder.attempts += 1
-                    reminder.status = "failed"
-                    self.queued.remove(reminder_id)
-                logger.exception("Failed to send reminder %s", reminder_id)
-            else:                   # Executes if try block completes execution
-                with self._lock:
-                    reminder.sent_at = current_time
-                    reminder.status = "sent"
-                    self.queued.remove(reminder_id)
-            finally:
-                with self._lock:
-                    self._in_progress.discard(reminder_id)
+    return results
 
 
+def process_due_sms_reminders(now=None):
+    now = now or datetime.now()
 
-def schedule_reminder(appt_id, appointment_date, appointment_time, queued_reminders, reminders):
-    if isinstance(appointment_date, str):
-        appointment_date = datetime.date.fromisoformat(appointment_date)
-    
-    if isinstance(appointment_time, str):
-        appointment_time = datetime.time.fromisoformat(appointment_time)
-    
-    if not isinstance(appointment_date, datetime.date):
-        raise TypeError("appointment_date must be a date or ISO date string.")
-    
-    if not isinstance(appointment_time, datetime.time):
-        raise TypeError("appointment_time must be a time or ISO time string.")
+    reminders = db.session.execute(
+        db.select(ReminderModel).where(
+            ReminderModel.channel == "sms",
+            ReminderModel.status == "queued",
+            ReminderModel.scheduled_at <= now,
+            ReminderModel.attempts < 3,
+        )
+    ).scalars().all()
 
-    appointment_at = datetime.datetime.combine(appointment_date, appointment_time)
-    reminder_at = appointment_at - datetime.timedelta(hours=24)
-    n_reminder = Reminder(appt_id, reminder_at, appointment_at=appointment_at)
-    queued_reminders.append(n_reminder.reminder_id)
-    reminders[n_reminder.reminder_id] = n_reminder
-    return n_reminder
+    results = []
 
+    for reminder in reminders:
+        reminder.attempts += 1
 
-if __name__ == "__main__":
-    env_path = Path(__file__).resolve().parent / ".env"
+        try:
+            appointment = db.session.get(
+                AppointmentModel, reminder.appt_id
+            )
 
-    load_dotenv("../.env")
+            if appointment is None or appointment.status != "booked":
+                reminder.status = "cancelled"
+                results.append({
+                    "reminder_id": reminder.reminder_id,
+                    "status": "cancelled",
+                })
+                continue
 
-    resend.api_key = os.getenv('RESEND_MAIL_API_KEY')
-    print(resend.api_key)
+            patient = db.session.get(
+                PatientModel, appointment.patient_id
+            )
+            slot = db.session.get(SlotModel, appointment.slot_id)
 
-    test_reminder = Reminder(1, "12/12/26", "email", "queued")
-    test_reminder.send_reminder()
+            if patient is None or slot is None:
+                raise ValueError("Patient or slot not found")
+
+            if not patient.consent_sms or not patient.mobile_e164:
+                reminder.status = "cancelled"
+                results.append({
+                    "reminder_id": reminder.reminder_id,
+                    "status": "cancelled",
+                })
+                continue
+
+            send_sms_reminder(reminder, patient, slot)
+
+            reminder.status = "sent"
+            reminder.sent_at = now
+
+            results.append({
+                "reminder_id": reminder.reminder_id,
+                "status": "sent",
+            })
+
+        except Exception:
+            logging.exception(
+                "SMS reminder failed: %s",
+                reminder.reminder_id,
+            )
+
+            if reminder.attempts >= 3:
+                reminder.status = "failed"
+            else:
+                reminder.scheduled_at = now + timedelta(minutes=5)
+
+            results.append({
+                "reminder_id": reminder.reminder_id,
+                "status": reminder.status,
+                "attempts": reminder.attempts,
+            })
+
+        db.session.commit()
+
+    return results

@@ -1,7 +1,16 @@
-# F-01, F-02
 
 from datetime import date, datetime, time, timedelta
-from types import SimpleNamespace
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from scheduling.extensions import db
+from scheduling.models import (
+    SlotModel,
+    ScheduleTemplateModel,
+    ProviderModel,
+)
 
 
 # =====================================================
@@ -13,124 +22,101 @@ DEFAULT_SLOT_MINUTES = 15
 SLOT_HORIZON_DAYS = 90
 MAX_SEARCH_DAYS = 60
 
-slot_id_counter = 1
- 
-def generate_slot_id():
-    global slot_id_counter
- 
-    slot_id = f"SLOT{slot_id_counter:03d}"
-    slot_id_counter += 1
- 
-    return slot_id
-
-
-# Slot Class
-
-class Slot:
-    def __init__(self, provider_id, start_at, end_at, status="open"):
-        self.slot_id = generate_slot_id()
-        self.provider_id = provider_id
-        self.start_at = start_at
-        self.end_at = end_at
-        self.status = status
-
-    def __str__(self):
-        return f"Slot Details\n Slot Id: {self.slot_id}\nProvider: {self.provider_id}\nStart Time: {self.start_at}\nEnd Time: {self.end_at}\nStatus: {self.status}"
-
-
-
-def view_available_slots(slots):
-    print("\n--- Available Appointment Slots ---")
-
-    available_slots = [
-        slot for slot in slots
-        if slot.status == "open"
-    ]
-
-    available_slots.sort(key=lambda slot: slot.start_at)
-
-    if not available_slots:
-        print("No available slots found.")
-        return
-
-    for slot in available_slots:
-        print(f"\nSlot ID: {slot.slot_id}")
-        print(f"Provider ID: {slot.provider_id}")
-        print(f"Date: {slot.start_at.date()}")
-        print(f"Start Time: {slot.start_at.time()}")
-        print(f"End Time: {slot.end_at.time()}")
 
 # =====================================================
 # F-01: GENERATE PROVIDER SLOTS
 # =====================================================
 
-def generate_slots(templates, existing_slots, start_date=None):
+def generate_slots(start_date=None):
 
     if start_date is None:
         start_date = date.today()
 
+    if isinstance(start_date, datetime):
+        start_date = start_date.date()
+
     horizon_end = start_date + timedelta(days=SLOT_HORIZON_DAYS)
 
-    existing_keys = {
-        (slot.provider_id, slot.start_at)
-        for slot in existing_slots
-    }
+    templates = db.session.execute(
+        select(ScheduleTemplateModel).where(
+            ScheduleTemplateModel.effective_from <= horizon_end,
+            ScheduleTemplateModel.effective_to >= start_date
+        )
+    ).scalars().all()
 
-    generated_slots = []
+    generated_count = 0
 
-    for template in templates:
+    try:
+        for template in templates:
 
-        if (
-            template.effective_from > horizon_end
-            or template.effective_to < start_date
-        ):
-            continue
+            if template.slot_minutes not in ALLOWED_SLOT_MINUTES:
+                continue
 
-        current_day = max(start_date, template.effective_from)
-        last_day = min(horizon_end, template.effective_to)
+            current_day = max(start_date, template.effective_from)
+            last_day = min(horizon_end, template.effective_to)
 
-        while current_day <= last_day:
+            while current_day <= last_day:
 
-            if current_day.isoweekday() == template.weekday:
+                if current_day.isoweekday() == template.weekday:
 
-                current_time = template.start_time
+                    current_time = template.start_time
 
-                while (
-                    datetime.combine(current_day, current_time)
-                    + timedelta(minutes=template.slot_minutes)
-                    <= datetime.combine(current_day, template.end_time)
-                ):
-
-                    slot_start = datetime.combine(
-                        current_day, current_time
-                    )
-
-                    slot_end = slot_start + timedelta(
-                        minutes=template.slot_minutes
-                    )
-
-                    key = (template.provider_id, slot_start)
-
-                    if key not in existing_keys:
-
-                        new_slot = Slot(
-                            provider_id=template.provider_id,
-                            start_at=slot_start,
-                            end_at=slot_end,
-                            status="open"
+                    while True:
+                        slot_start = datetime.combine(
+                            current_day, current_time
                         )
 
-                        generated_slots.append(new_slot)
-                        existing_keys.add(key)
+                        slot_end = slot_start + timedelta(
+                            minutes=template.slot_minutes
+                        )
 
-                    current_time = (
-                        datetime.combine(current_day, current_time)
-                        + timedelta(minutes=template.slot_minutes)
-                    ).time()
+                        if slot_end > datetime.combine(
+                            current_day, template.end_time
+                        ):
+                            break
 
-            current_day += timedelta(days=1)
+                        existing = db.session.execute(
+                            select(SlotModel.slot_id).where(
+                                SlotModel.provider_id == template.provider_id,
+                                SlotModel.start_at == slot_start
+                            )
+                        ).scalar_one_or_none()
 
-    return generated_slots
+                        if existing is None:
+                            slot = SlotModel(
+                                slot_id=str(uuid4()),
+                                provider_id=template.provider_id,
+                                template_id=template.template_id,
+                                start_at=slot_start,
+                                end_at=slot_end,
+                                status="open"
+                            )
+
+                            db.session.add(slot)
+                            generated_count += 1
+
+                        current_time = slot_end.time()
+
+                current_day += timedelta(days=1)
+
+        db.session.commit()
+
+    except IntegrityError:
+        db.session.rollback()
+        raise ValueError(
+            "A duplicate slot was detected. Please retry generation."
+        )
+
+    except Exception:
+        db.session.rollback()
+        raise
+
+    return {
+        "message": "Slot generation completed",
+        "generated_count": generated_count,
+        "from_date": start_date.isoformat(),
+        "to_date": horizon_end.isoformat()
+    }
 
 
 # =====================================================
@@ -138,8 +124,6 @@ def generate_slots(templates, existing_slots, start_date=None):
 # =====================================================
 
 def search_slots(
-    slots,
-    providers,
     specialty=None,
     clinic_id=None,
     provider_id=None,
@@ -147,313 +131,55 @@ def search_slots(
     date_to=None
 ):
 
-    if date_from is None or date_to is None:
+    if not date_from or not date_to:
         raise ValueError("Both start and end dates are required.")
+
+    if isinstance(date_from, datetime):
+        date_from = date_from.date()
+
+    if isinstance(date_to, datetime):
+        date_to = date_to.date()
 
     if date_to < date_from:
         raise ValueError("End date must be after start date.")
 
-    if date_to - date_from > timedelta(days=60):
+    if (date_to - date_from).days > MAX_SEARCH_DAYS:
         raise ValueError("Search range cannot exceed 60 days.")
 
-    provider_lookup = {
-        provider.provider_id: provider
-        for provider in providers
-    }
+    start_datetime = datetime.combine(date_from, time.min)
+    end_datetime = datetime.combine(
+        date_to + timedelta(days=1), time.min
+    )
 
-    matching_slots = []
+    query = (
+        select(SlotModel)
+        .join(
+            ProviderModel,
+            SlotModel.provider_id == ProviderModel.provider_id
+        )
+        .where(
+            SlotModel.status == "open",
+            SlotModel.start_at >= start_datetime,
+            SlotModel.start_at < end_datetime,
+            ProviderModel.active.is_(True)
+        )
+    )
 
-    for slot in slots:
-
-        if slot.status != "open":
-            continue
-
-        if not (date_from <= slot.start_at <= date_to):
-            continue
-
-        provider = provider_lookup.get(slot.provider_id)
-
-        if provider is None:
-            continue
-
-        if specialty and provider.specialty != specialty:
-            continue
-
-        if clinic_id and provider.clinic_id != clinic_id:
-            continue
-
-        if provider_id and provider.provider_id != provider_id:
-            continue
-
-        matching_slots.append(slot)
-
-    matching_slots.sort(key=lambda slot: slot.start_at)
-
-    return matching_slots
-
-
-def view_available_slots(slots):
-    print("\n--- Available Appointment Slots ---")
-
-    available_slots = [
-        slot for slot in slots
-        if slot.status == "open"
-    ]
-
-    available_slots.sort(key=lambda slot: slot.start_at)
-
-    if not available_slots:
-        print("No available slots found.")
-        return
-
-    for slot in available_slots:
-        print(f"\nSlot ID: {slot.slot_id}")
-        print(f"Provider ID: {slot.provider_id}")
-        print(f"Date: {slot.start_at.date()}")
-        print(f"Start Time: {slot.start_at.time()}")
-        print(f"End Time: {slot.end_at.time()}")
-
-# =====================================================
-# TESTING SECTION: F-01 AND F-02
-# =====================================================
-
-if __name__ == "__main__":
-
-    today = date.today()
-
-    # -------------------------------------------------
-    # TEST 1: SLOT GENERATION FOR ALL DURATIONS
-    # -------------------------------------------------
-
-    print("\n========== TEST 1: SLOT GENERATION ==========")
-
-    durations = {
-        5: 12,
-        10: 6,
-        15: 4,
-        20: 3,
-        30: 2,
-        60: 1
-    }
-
-    for duration, expected_count in durations.items():
-
-        template = SimpleNamespace(
-            provider_id="P101",
-            weekday=today.isoweekday(),
-            start_time=time(9, 0),
-            end_time=time(10, 0),
-            slot_minutes=duration,
-            effective_from=today,
-            effective_to=today
+    if specialty:
+        query = query.where(
+            ProviderModel.specialty == specialty
         )
 
-        generated = generate_slots(
-            templates=[template],
-            existing_slots=[]
+    if clinic_id:
+        query = query.where(
+            ProviderModel.clinic_id == clinic_id
         )
 
-        print(
-            f"{duration} minutes: "
-            f"{len(generated)} slots generated"
+    if provider_id:
+        query = query.where(
+            ProviderModel.provider_id == provider_id
         )
 
-        assert len(generated) == expected_count
+    query = query.order_by(SlotModel.start_at)
 
-    print("All slot duration tests passed!")
-
-    # -------------------------------------------------
-    # TEST 2: DUPLICATE SLOT PREVENTION
-    # -------------------------------------------------
-
-    print("\n========== TEST 2: DUPLICATE PREVENTION ==========")
-
-    template = SimpleNamespace(
-        provider_id="P101",
-        weekday=today.isoweekday(),
-        start_time=time(9, 0),
-        end_time=time(10, 0),
-        slot_minutes=30,
-        effective_from=today,
-        effective_to=today
-    )
-
-    generated = generate_slots(
-        templates=[template],
-        existing_slots=[]
-    )
-
-    duplicate_test = generate_slots(
-        templates=[template],
-        existing_slots=generated
-    )
-
-    assert len(duplicate_test) == 0
-
-    print("Duplicate prevention test passed!")
-
-    # -------------------------------------------------
-    # SAMPLE PROVIDER
-    # -------------------------------------------------
-
-    provider = SimpleNamespace(
-        provider_id="P101",
-        specialty="Cardiology",
-        clinic_id="C101"
-    )
-
-    date_from = datetime.combine(today, time.min)
-    date_to = datetime.combine(today, time.max)
-
-    # -------------------------------------------------
-    # TEST 3: SEARCH BY SPECIALTY
-    # -------------------------------------------------
-
-    print("\n========== TEST 3: SPECIALTY SEARCH ==========")
-
-    results = search_slots(
-        slots=generated,
-        providers=[provider],
-        specialty="Cardiology",
-        date_from=date_from,
-        date_to=date_to
-    )
-
-    assert len(results) == 2
-
-    print("Specialty search test passed!")
-
-    # -------------------------------------------------
-    # TEST 4: SEARCH BY CLINIC
-    # -------------------------------------------------
-
-    print("\n========== TEST 4: CLINIC SEARCH ==========")
-
-    results = search_slots(
-        slots=generated,
-        providers=[provider],
-        clinic_id="C101",
-        date_from=date_from,
-        date_to=date_to
-    )
-
-    assert len(results) == 2
-
-    print("Clinic search test passed!")
-
-    # -------------------------------------------------
-    # TEST 5: SEARCH BY PROVIDER
-    # -------------------------------------------------
-
-    print("\n========== TEST 5: PROVIDER SEARCH ==========")
-
-    results = search_slots(
-        slots=generated,
-        providers=[provider],
-        provider_id="P101",
-        date_from=date_from,
-        date_to=date_to
-    )
-
-    assert len(results) == 2
-
-    print("Provider search test passed!")
-
-    # -------------------------------------------------
-    # TEST 6: ONLY OPEN SLOTS SHOULD BE RETURNED
-    # -------------------------------------------------
-
-    print("\n========== TEST 6: OPEN SLOT FILTER ==========")
-
-    booked_slot = Slot(
-        provider_id="P101",
-        start_at=datetime.combine(today, time(10, 0)),
-        end_at=datetime.combine(today, time(10, 30)),
-        status="booked"
-    )
-
-    all_slots = generated + [booked_slot]
-
-    results = search_slots(
-        slots=all_slots,
-        providers=[provider],
-        date_from=date_from,
-        date_to=date_to
-    )
-
-    assert len(results) == 2
-
-    print("Open slot filtering test passed!")
-
-    # -------------------------------------------------
-    # TEST 7: RESULTS MUST BE SORTED BY START TIME
-    # -------------------------------------------------
-
-    print("\n========== TEST 7: SORTING ==========")
-
-    reversed_slots = generated[::-1]
-
-    results = search_slots(
-        slots=reversed_slots,
-        providers=[provider],
-        date_from=date_from,
-        date_to=date_to
-    )
-
-    assert results == sorted(
-        results,
-        key=lambda slot: slot.start_at
-    )
-
-    print("Slot sorting test passed!")
-
-    # -------------------------------------------------
-    # TEST 8: SEARCH RANGE LIMIT
-    # -------------------------------------------------
-
-    print("\n========== TEST 8: 60-DAY SEARCH LIMIT ==========")
-
-    try:
-
-        search_slots(
-            slots=generated,
-            providers=[provider],
-            date_from=date_from,
-            date_to=datetime.combine(
-                today + timedelta(days=61),
-                time.max
-            )
-        )
-
-        assert False, "Expected ValueError was not raised."
-
-    except ValueError:
-        print("60-day search limit test passed!")
-
-    # -------------------------------------------------
-    # TEST 9: INVALID DATE RANGE
-    # -------------------------------------------------
-
-    print("\n========== TEST 9: INVALID DATE RANGE ==========")
-
-    try:
-
-        search_slots(
-            slots=generated,
-            providers=[provider],
-            date_from=date_to,
-            date_to=date_from
-        )
-
-        assert False, "Expected ValueError was not raised."
-
-    except ValueError:
-        print("Invalid date range test passed!")
-
-    # -------------------------------------------------
-    # FINAL RESULT
-    # -------------------------------------------------
-
-    print("\n====================================")
-    print("ALL BASIC TESTS PASSED SUCCESSFULLY!")
-    print("====================================")
+    return db.session.execute(query).scalars().all()
