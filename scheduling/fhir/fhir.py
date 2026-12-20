@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 # ==========================================
@@ -38,20 +39,29 @@ def get_value(obj, key):
 def format_datetime(value):
     """Convert datetime into a FHIR-compatible timestamp."""
 
+    ist = ZoneInfo("Asia/Kolkata")
+
     if isinstance(value, datetime):
+
+        # If datetime has no timezone, interpret it as IST
         if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError(
-                "Date and time must include a timezone."
-            )
+            value = value.replace(tzinfo=ist)
 
         return value.isoformat()
 
     if isinstance(value, str):
-        return value
+        try:
+            parsed_datetime = datetime.fromisoformat(value)
+
+            if parsed_datetime.tzinfo is None:
+                parsed_datetime = parsed_datetime.replace(tzinfo=ist)
+
+            return parsed_datetime.isoformat()
+
+        except ValueError:
+            raise ValueError("Invalid date/time format.")
 
     raise ValueError("Invalid or missing date/time value.")
-
-
 # ==========================================
 # FHIR APPOINTMENT RESOURCE
 # ==========================================

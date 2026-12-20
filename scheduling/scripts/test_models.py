@@ -1,5 +1,4 @@
-
-from models.db_models import (
+from models.sprint2_models import (
     Base,
     AuditLog,
     Patient,

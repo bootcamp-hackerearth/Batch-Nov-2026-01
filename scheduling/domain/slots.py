@@ -1,4 +1,3 @@
-# F-01, F-02
 
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
@@ -212,6 +211,30 @@ def view_available_slots(slots):
         print(f"Date: {slot.start_at.date()}")
         print(f"Start Time: {slot.start_at.time()}")
         print(f"End Time: {slot.end_at.time()}")
+
+    # -------------------------------------------------
+    # TEST 9: INVALID DATE RANGE
+    # -------------------------------------------------
+
+    print("\n========== TEST 9: INVALID DATE RANGE ==========")
+
+    try:
+
+        search_slots(
+            slots=generated,
+            providers=[provider],
+            date_from=date_to,
+            date_to=date_from
+        )
+
+        assert False, "Expected ValueError was not raised."
+
+    except ValueError:
+        print("Invalid date range test passed!")
+
+    # -------------------------------------------------
+    # FINAL RESULT
+    # -------------------------------------------------
 
 # =====================================================
 # TESTING SECTION: F-01 AND F-02
@@ -429,30 +452,6 @@ if __name__ == "__main__":
 
     except ValueError:
         print("60-day search limit test passed!")
-
-    # -------------------------------------------------
-    # TEST 9: INVALID DATE RANGE
-    # -------------------------------------------------
-
-    print("\n========== TEST 9: INVALID DATE RANGE ==========")
-
-    try:
-
-        search_slots(
-            slots=generated,
-            providers=[provider],
-            date_from=date_to,
-            date_to=date_from
-        )
-
-        assert False, "Expected ValueError was not raised."
-
-    except ValueError:
-        print("Invalid date range test passed!")
-
-    # -------------------------------------------------
-    # FINAL RESULT
-    # -------------------------------------------------
 
     print("\n====================================")
     print("ALL BASIC TESTS PASSED SUCCESSFULLY!")

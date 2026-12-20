@@ -61,9 +61,9 @@ def cancel_appointment(appt_id):
                     "error": "Appointment not found"
                 }), 404
 
-            if appointment.status != "booked":
+            if appointment.status not in ["booked", "rescheduled"]:
                 return jsonify({
-                    "error": "Appointment is not booked"
+                    "error": "Appointment cannot be cancelled"
                 }), 409
 
             slot = session.execute(
@@ -78,10 +78,14 @@ def cancel_appointment(appt_id):
                 }), 404
 
             # Patient cancellation cutoff: 2 hours
+            # Staff can cancel anytime
             if actor_type == "patient":
                 if slot.start_at <= datetime.now() + timedelta(hours=2):
                     return jsonify({
-                        "error": "Patient cancellation must be at least 2 hours before appointment"
+                        "error": (
+                            "Patient cancellation must be at least "
+                            "2 hours before appointment"
+                        )
                     }), 422
 
             old_slot_id = appointment.slot_id
@@ -93,7 +97,6 @@ def cancel_appointment(appt_id):
             # Reopen the cancelled slot
             slot.status = "open"
 
-            # Record the cancellation
             session.add(AuditLog(
                 appt_id=appointment.appt_id,
                 action="cancel",
@@ -107,7 +110,8 @@ def cancel_appointment(appt_id):
             "status": "cancelled"
         }), 200
 
-    except Exception:
+    except Exception as e:
+        print("Cancellation error:", e)
         return jsonify({
             "error": "Unable to cancel appointment"
         }), 500
@@ -166,7 +170,10 @@ def reschedule_appointment(appt_id):
             # Patient rescheduling cutoff: 2 hours
             if old_slot.start_at <= datetime.now() + timedelta(hours=2):
                 return jsonify({
-                    "error": "Rescheduling must be done at least 2 hours before appointment"
+                    "error": (
+                        "Rescheduling must be done at least "
+                        "2 hours before appointment"
+                    )
                 }), 422
 
             if new_slot_id == old_slot.slot_id:
@@ -192,18 +199,16 @@ def reschedule_appointment(appt_id):
 
             old_slot_id = old_slot.slot_id
 
-            # Release the old slot
+            # Release old slot
             old_slot.status = "open"
 
-            # Book the new slot
+            # Book new slot
             new_slot.status = "booked"
 
-            # Update appointment
-            # Update appointment
+            # Appointment remains booked after rescheduling
             appointment.slot_id = new_slot_id
-            appointment.status = "rescheduled"
+            appointment.status = "booked"
 
-            # Record the rescheduling
             session.add(AuditLog(
                 appt_id=appointment.appt_id,
                 action="reschedule",
@@ -218,7 +223,54 @@ def reschedule_appointment(appt_id):
             "new_slot_id": new_slot_id
         }), 200
 
-    except Exception:
+    except Exception as e:
+        print("Rescheduling error:", e)
         return jsonify({
             "error": "Unable to reschedule appointment"
+        }), 500
+
+
+# --------------------------------------------------
+# 3. GET APPOINTMENT DETAILS
+# GET /api/v1/appointments/<appt_id>
+# --------------------------------------------------
+
+@changes_api.route(
+    "/api/v1/appointments/<appt_id>",
+    methods=["GET"]
+)
+def get_appointment(appt_id):
+
+    try:
+        with SessionLocal() as session:
+
+            appointment = session.execute(
+                select(Appointment)
+                .where(Appointment.appt_id == appt_id)
+            ).scalar_one_or_none()
+
+            if appointment is None:
+                return jsonify({
+                    "error": "Appointment not found"
+                }), 404
+
+            return jsonify({
+                "appt_id": appointment.appt_id,
+                "patient_id": appointment.patient_id,
+                "slot_id": appointment.slot_id,
+                "type": appointment.type,
+                "status": appointment.status,
+                "channel": appointment.channel,
+                "created_at": str(appointment.created_at),
+                "cancelled_reason": appointment.cancelled_reason,
+                "cancelled_at": (
+                    str(appointment.cancelled_at)
+                    if appointment.cancelled_at else None
+                )
+            }), 200
+
+    except Exception as e:
+        print("Get appointment error:", e)
+        return jsonify({
+            "error": "Unable to fetch appointment"
         }), 500

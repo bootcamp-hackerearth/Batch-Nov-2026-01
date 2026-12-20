@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 from flask import Flask
@@ -11,10 +10,11 @@ sys.path.insert(0, str(project_root))
 
 # Check folder locations
 print("Project root:", project_root)
-print("Services folder exists:", (project_root / "services").is_dir())
-print("Services init exists:", (project_root / "services" / "__init__.py").is_file())
+print("Services folder exists:", (project_root / "api" / "services").is_dir())
+print("Services init exists:", (project_root / "api" / "services" / "__init__.py").is_file())
 
 # Import all blueprints
+from api.routes.fhir import fhir_bp
 from api.routes.appointment_booking import booking_bp
 from api.routes.changes_api import changes_api
 from api.routes.patient import patient_bp
@@ -28,14 +28,13 @@ app = Flask(__name__)
 
 # Register all blueprints
 app.register_blueprint(changes_api)
-
+app.register_blueprint(fhir_bp, url_prefix="/api/v1/fhir")
 app.register_blueprint(patient_bp, url_prefix="/api/v1/patients")
 app.register_blueprint(provider_bp, url_prefix="/api/v1/providers")
 app.register_blueprint(slot_bp, url_prefix="/api/v1/slots")
 app.register_blueprint(waitlist_bp, url_prefix="/api/v1/waitlist")
 app.register_blueprint(reminder_bp, url_prefix="/api/v1/reminders")
 app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
-
 app.register_blueprint(booking_bp, url_prefix="/api/v1/appointments")
 
 if __name__ == "__main__":
