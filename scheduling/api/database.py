@@ -2,6 +2,7 @@ from flask import current_app
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.event import listens_for
+from sqlalchemy.orm import Session, sessionmaker
 
 
 def init_database(app) -> Engine:
@@ -32,8 +33,18 @@ def init_database(app) -> Engine:
                 cursor.close()
 
     app.extensions["database"] = engine
+    app.extensions["session_factory"] = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        expire_on_commit=False,
+        class_=Session,
+    )
     return engine
 
 
 def get_engine() -> Engine:
     return current_app.extensions["database"]
+
+
+def get_session() -> Session:
+    return current_app.extensions["session_factory"]()
