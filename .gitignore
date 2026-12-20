@@ -7,3 +7,6 @@ __pycache__
 .pytest_cache
 
 audit_logs.json
+
+credentials.json
+token.json
