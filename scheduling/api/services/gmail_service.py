@@ -18,8 +18,9 @@ def get_gmail_service():
     credentials = Credentials(
         token = None,
         refresh_token = os.getenv("GOOGLE_REFRESH_TOKEN"),
-        token_url = "https://oauth2.googleapis.com/token",
-        client_id = os.getenv("GOOGLE_CLIENT_SECRET"),
+        token_uri = "https://oauth2.googleapis.com/token",
+        client_id = os.getenv("GOOGLE_CLIENT_ID"),
+        client_secret= os.getenv("GOOGLE_CLIENT_SECRET"),
         scopes = GMAIL_SCOPE
     )
 
@@ -53,7 +54,7 @@ def send_gmail(recipient, subject, body, html_body=None):
 
     message_bytes = message.as_bytes()
 
-    encoded_message = base64.urlsafe_b64decode(
+    encoded_message = base64.urlsafe_b64encode(
         message_bytes
     ).decode("utf-8")
 
