@@ -1,7 +1,7 @@
 # fhir - yet to implement
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 # ==========================================
@@ -18,7 +18,9 @@ APPOINTMENT_STATUS_MAP = {
 SLOT_STATUS_MAP = {
     "open": "free",
     "booked": "busy",
-    "blocked": "busy-unavailable"
+    "blocked": "busy-unavailable",
+    "offered": "busy-tentative",
+    
 }
 
 
@@ -40,9 +42,7 @@ def format_datetime(value):
 
     if isinstance(value, datetime):
         if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError(
-                "Date and time must include a timezone."
-            )
+            value = value.replace(tzinfo=timezone.utc)
 
         return value.isoformat()
 

@@ -2,7 +2,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from fhir.fhir import (
+from scheduling.fhir.fhir import  (
     appointment_to_fhir,
     slot_to_fhir,
     get_fhir_appointment,
@@ -103,7 +103,8 @@ print("\nTEST 3: SLOT STATUS MAPPINGS")
 slot_statuses = {
     "open": "free",
     "booked": "busy",
-    "blocked": "busy-unavailable"
+    "blocked": "busy-unavailable",
+    "offered": "busy-tentative"
 }
 
 for app_status, expected_status in slot_statuses.items():
