@@ -34,11 +34,19 @@ def role_required(*roles):
 
 
 def create_user_token(user):
+    if isinstance(user, dict):
+        user_id = user["user_id"]
+        role = user["role"]
+        email = user["email"]
+    else:
+        user_id = user.user_id
+        role = user.role
+        email = user.email
     return create_access_token(
-        identity=str(user["user_id"]),
+        identity=str(user_id),
         additional_claims={
-            "role": user["role"],
-            "email": user["email"],
+            "role": role,
+            "email": email,
         },
     )
 

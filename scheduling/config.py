@@ -6,9 +6,29 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class Config:
-    JWT_SECRET_KEY = os.getenv('SECRET_KEY', 'dev-only-insecure-key')
+    ENVIRONMENT = os.getenv("APP_ENV")
+    SECRET_KEY = os.getenv("SECRET_KEY")
+    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', 'dev-only-insecure-key')
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_TOKEN_LOCATION = ['headers']
+
+    # Flask Session Configuration
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+
+    GOOGLE_CLIENT_CONFIG = {
+        "web" : {
+            "client_id": os.getenv("GOOGLE_CLIENT_ID"),
+            "client_secret": os.getenv("GOOGLE_CLIENT_SECRET"),
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": [
+                os.getenv("GOOGLE_REDIRECT_URI")
+            ]
+        }
+    }
+
+    GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI")
 
     CELERY = {
         "broker_url": os.getenv("CELERY_BROKER_URL"),
@@ -30,13 +50,17 @@ class DevelopmentConfig(Config):
     DEBUG = True
     DATABASE_URL = os.getenv('DATABASE_URL')
 
+    SESSION_COOKIE_SECURE = False
+
 class TestConfig(Config):
     TESTING = True
     DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite://')
 
 class ProductionConfig(Config):
     DEBUG = False
-    DATABASE_URL = os.environ['DATABASE_URL']
+    DATABASE_URL = os.getenv('DATABASE_URL')
+
+    SESSION_COOKIE_SECURE = True
 
 config = {
     "dev": DevelopmentConfig,

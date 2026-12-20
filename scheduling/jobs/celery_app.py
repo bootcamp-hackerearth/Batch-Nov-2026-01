@@ -10,7 +10,11 @@ def celery_init_app(flask_app):
     celery_app = Celery(
         flask_app.import_name,
         task_cls=FlaskTask,
-        include=["scheduling.jobs.tasks.reminder_tasks"],
+        include=[
+            "scheduling.jobs.tasks.reminder_tasks",
+            "scheduling.jobs.tasks.sms_tasks",
+            "scheduling.jobs.tasks.email_tasks"
+        ],
     )
 
     celery_app.config_from_object(flask_app.config["CELERY"])
