@@ -33,6 +33,14 @@ def process_due_reminders(batch_size=100):
     for row in due_reminders:
 
         try:
+            # Cancel reminders if the appointment was rescheduled.
+            if row["appointment_at"] != row["current_appointment_at"]:
+                mark_reminder_cancelled(
+                    get_engine(),
+                    row["reminder_id"]
+                )
+                cancelled_count += 1
+                continue
             # Do not send reminders for cancelled appointments.
             if row["appointment_status"] != "booked":
                 mark_reminder_cancelled(

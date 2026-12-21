@@ -101,8 +101,7 @@ class Scheduler:
         self.patients=patients
         self.waitlist = waitlist
 
-        print(os.getenv("EMAIL_USER"))
-        print(os.getenv("EMAIL_APP_PASSWORD"))
+
 
         # Threading settings
         self._event = threading.Event()
@@ -224,7 +223,7 @@ if __name__ == "__main__":
     load_dotenv("../.env")
 
     resend.api_key = os.getenv('RESEND_MAIL_API_KEY')
-    print(resend.api_key)
+
 
     test_reminder = Reminder(1, "12/12/26", "email", "queued")
     test_reminder.send_reminder()

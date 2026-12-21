@@ -66,6 +66,7 @@ def claim_due_reminders(engine: Engine, now: datetime, batch_size: int):
                     r.channel,
                     r.recipient_email,
                     r.scheduled_at,
+                    s.start_at AS current_appointment_at,
                     r.appointment_at,
                     p.mobile_e164 AS recipient_phone,
                     p.email AS patient_email,
@@ -73,10 +74,12 @@ def claim_due_reminders(engine: Engine, now: datetime, batch_size: int):
                     p.consent_sms,
                     a.status AS appointment_status
                 FROM reminders r
-                JOIN appointment a
-                    ON r.appt_id = a.appt_id
-                JOIN patient p
-                    ON a.patient_id = p.patient_id
+               JOIN appointment a
+    ON r.appt_id = a.appt_id
+JOIN slot s
+    ON a.slot_id = s.slot_id
+JOIN patient p
+    ON a.patient_id = p.patient_id
                 WHERE r.scheduled_at <= :now
                   AND (
                     r.status = 'queued'
@@ -130,16 +133,38 @@ def mark_reminder_sent(engine: Engine, reminder_id: str, sent_at: datetime):
 
 
 def mark_reminder_failed(engine: Engine, reminder_id: str):
+    """Retry failed reminders up to three total delivery attempts."""
+
+    now = datetime.now()
+    retry_at = now + timedelta(minutes=5)
+
     with engine.begin() as connection:
         connection.execute(
             text(
                 """
                 UPDATE reminders
-                SET status = 'failed', attempts = attempts + 1, claimed_at = NULL
-                WHERE reminder_id = :reminder_id AND status = 'sending'
+                SET
+                    status = CASE
+                        WHEN attempts + 1 < 3 THEN 'queued'
+                        ELSE 'failed'
+                    END,
+
+                    scheduled_at = CASE
+                        WHEN attempts + 1 < 3 THEN :retry_at
+                        ELSE scheduled_at
+                    END,
+
+                    attempts = attempts + 1,
+                    claimed_at = NULL
+
+                WHERE reminder_id = :reminder_id
+                  AND status = 'sending'
                 """
             ),
-            {"reminder_id": reminder_id},
+            {
+                "reminder_id": reminder_id,
+                "retry_at": retry_at,
+            },
         )
 
 
