@@ -23,11 +23,13 @@ from api.routes.slots import slot_bp
 from api.routes.waitlist import waitlist_bp
 from api.routes.reminders import reminder_bp
 from api.routes.admin import admin_bp
+from api.routes.auth import auth_bp
 
 app = Flask(__name__)
 
 # Register all blueprints
 app.register_blueprint(changes_api)
+app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
 app.register_blueprint(fhir_bp, url_prefix="/api/v1/fhir")
 app.register_blueprint(patient_bp, url_prefix="/api/v1/patients")
 app.register_blueprint(provider_bp, url_prefix="/api/v1/providers")

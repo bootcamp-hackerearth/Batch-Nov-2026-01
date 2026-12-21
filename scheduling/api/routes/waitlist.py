@@ -95,3 +95,15 @@ def get_waitlist_entry(entry_id):
             "preferred_date": str(entry.preferred_date) if entry.preferred_date else None,
             "status": entry.status
         }), 200
+
+@waitlist_bp.route("/<string:entry_id>", methods=["DELETE"])
+def delete_waitlist_entry(entry_id):
+    with SessionLocal.begin() as session:
+        entry = session.get(WaitlistEntry, entry_id)
+
+        if not entry:
+            return jsonify({"error": "Waitlist entry not found"}), 404
+
+        session.delete(entry)
+
+    return jsonify({"message": "Waitlist entry deleted successfully"}), 200

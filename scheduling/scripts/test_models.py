@@ -1,3 +1,11 @@
+import sys
+from pathlib import Path
+
+# Add the main scheduling folder to Python's import path
+project_root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(project_root))
+
+# Your existing imports
 from models.sprint2_models import (
     Base,
     AuditLog,

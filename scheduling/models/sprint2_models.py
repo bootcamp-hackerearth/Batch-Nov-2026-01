@@ -88,6 +88,10 @@ class Appointment(Base):
     status = Column(String(20), default="booked")
     channel = Column(String(20), nullable=False)
 
+    # Latest action information
+    actor_type = Column(String(20))
+    action_reason = Column(String(255))
+
     created_at = Column(
         DateTime,
         server_default=func.now()
@@ -161,6 +165,11 @@ class AuditLog(Base):
     action = Column(String(30), nullable=False)
     old_slot_id = Column(String(36))
     new_slot_id = Column(String(36))
+
+    # Who performed the action
+    actor_type = Column(String(20))
+
+    # Why the action was performed
     reason = Column(String(255))
 
     created_at = Column(
