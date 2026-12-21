@@ -1,6 +1,6 @@
 import logging
 
-from api.services.sms_service import send_sms
+from scheduling.api.services.sms_service import send_sms
 
 
 logger = logging.getLogger(__name__)

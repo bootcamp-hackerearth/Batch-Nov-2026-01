@@ -4,7 +4,7 @@ import atexit
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from scheduling.api import create_app
-from scheduling.jobs.tasks.reminder_tasks import process_due_reminders
+
 from scheduling.jobs.tasks.waitlist_tasks import process_expired_offers
 
 
@@ -20,16 +20,7 @@ def start_scheduler():
 
     scheduler = BackgroundScheduler()
 
-    # Process appointment reminders every 60 seconds
-    scheduler.add_job(
-        func=process_due_reminders,
-        trigger="interval",
-        seconds=60,
-        id="appointment_reminders",
-        max_instances=1,
-        coalesce=True,
-        replace_existing=True
-    )
+
 
     # Process expired waitlist offers every 60 seconds
     scheduler.add_job(

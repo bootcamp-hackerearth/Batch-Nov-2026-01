@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from scheduling.api.routes.waitlist import offer_reopened_slot
 from scheduling.database.connection import SessionLocal
-from scheduling.database.models import Patient, Slot, Appointment
+from scheduling.database.models import Patient, Slot, Appointment, Reminder
 from scheduling.domain.booking import (
     APPOINTMENT_TYPES,
     APPOINTMENT_CHANNELS,
@@ -23,7 +23,49 @@ appointment_bp = Blueprint('appointments', __name__)
 @appointment_bp.before_request
 def log_appointment_request():
     print(f'{request.method} {request.path}')
+def create_appointment_reminders(session, appointment, patient, slot):
+    """Create email and SMS reminders based on patient consent."""
 
+    appointment_at = slot.start_at
+
+    if not appointment_at:
+        return
+
+    reminder_at = appointment_at - timedelta(hours=24)
+    current_time = datetime.now()
+
+    # If the appointment is less than 24 hours away,
+    # schedule the reminder immediately.
+    if reminder_at < current_time:
+        reminder_at = current_time
+
+    if patient.consent_email and patient.email:
+        email_reminder = Reminder(
+            reminder_id=str(uuid4()),
+            appt_id=appointment.appt_id,
+            channel="email",
+            recipient_email=patient.email,
+            scheduled_at=reminder_at,
+            appointment_at=appointment_at,
+            status="queued",
+            attempts=0
+        )
+
+        session.add(email_reminder)
+
+    if patient.consent_sms and patient.mobile_e164:
+        sms_reminder = Reminder(
+            reminder_id=str(uuid4()),
+            appt_id=appointment.appt_id,
+            channel="sms",
+            recipient_email=None,
+            scheduled_at=reminder_at,
+            appointment_at=appointment_at,
+            status="queued",
+            attempts=0
+        )
+
+        session.add(sms_reminder)
 
 def appointment_to_dict(appointment):
     return {
@@ -121,10 +163,22 @@ def create_appointment():
             idempotency_key=idempotency_key
         )
 
+
         # Update slot status
         slot.status = "booked"
 
+        # Add appointment
         session.add(appointment)
+
+        # Create reminders based on patient consent
+        create_appointment_reminders(
+            session,
+            appointment,
+            patient,
+            slot
+        )
+
+        # Save appointment and reminders together
         session.commit()
         session.refresh(appointment)
 
@@ -305,9 +359,14 @@ def cancel_appointment(appointment_id):
                 "error": "Appointments cannot be cancelled within 2 hours of the appointment"
             }), 400
 
-        # Cancel appointment
-        appointment.status = "cancelled"
-        appointment.cancelled_reason = cancelled_reason
+        # Cancel pending reminders for this appointment
+        session.query(Reminder).filter(
+            Reminder.appt_id == appointment_id,
+            Reminder.status == "queued"
+        ).update(
+            {"status": "cancelled"},
+            synchronize_session=False
+        )
 
         # Reopen slot
         slot.status = "open"
@@ -460,6 +519,29 @@ def reschedule_appointment(appointment_id):
 
         # Update appointment with new slot
         appointment.slot_id = new_slot_id
+
+        # Cancel old pending reminders
+        session.query(Reminder).filter(
+            Reminder.appt_id == appointment_id,
+            Reminder.status == "queued"
+        ).update(
+            {"status": "cancelled"},
+            synchronize_session=False
+        )
+
+        # Retrieve patient
+        patient = session.query(Patient).filter_by(
+            patient_id=appointment.patient_id
+        ).first()
+
+        if patient:
+            # Create reminders for the new appointment time
+            create_appointment_reminders(
+                session,
+                appointment,
+                patient,
+                new_slot
+            )
 
         session.commit()
         session.refresh(appointment)

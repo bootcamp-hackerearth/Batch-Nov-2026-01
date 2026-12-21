@@ -55,19 +55,37 @@ def claim_due_reminders(engine: Engine, now: datetime, batch_size: int):
         raise ValueError("batch_size must be greater than zero.")
 
     stale_before = now - timedelta(minutes=15)
+
     with engine.begin() as connection:
         rows = connection.execute(
             text(
                 """
-                SELECT reminder_id, appt_id, channel, recipient_email,
-                       scheduled_at, appointment_at
-                FROM reminders
-                WHERE scheduled_at <= :now
+                SELECT
+                    r.reminder_id,
+                    r.appt_id,
+                    r.channel,
+                    r.recipient_email,
+                    r.scheduled_at,
+                    r.appointment_at,
+                    p.mobile_e164 AS recipient_phone,
+                    p.email AS patient_email,
+                    p.consent_email,
+                    p.consent_sms,
+                    a.status AS appointment_status
+                FROM reminders r
+                JOIN appointment a
+                    ON r.appt_id = a.appt_id
+                JOIN patient p
+                    ON a.patient_id = p.patient_id
+                WHERE r.scheduled_at <= :now
                   AND (
-                    status = 'queued'
-                    OR (status = 'sending' AND claimed_at <= :stale_before)
+                    r.status = 'queued'
+                    OR (
+                        r.status = 'sending'
+                        AND r.claimed_at <= :stale_before
+                    )
                   )
-                ORDER BY scheduled_at, reminder_id
+                ORDER BY r.scheduled_at, r.reminder_id
                 LIMIT :batch_size
                 FOR UPDATE SKIP LOCKED
                 """
@@ -139,3 +157,16 @@ def cancel_reminders_for_appointment(appt_id: str) -> int:
             {"appt_id": str(appt_id)},
         )
     return result.rowcount
+def mark_reminder_cancelled(engine: Engine, reminder_id: str):
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                UPDATE reminders
+                SET status = 'cancelled', claimed_at = NULL
+                WHERE reminder_id = :reminder_id
+                  AND status = 'sending'
+                """
+            ),
+            {"reminder_id": reminder_id},
+        )

@@ -2,7 +2,7 @@ import logging
 
 from googleapiclient.errors import HttpError
 
-from api.services.gmail_service import send_gmail
+from scheduling.api.services.gmail_service import send_gmail
 
 
 logger = logging.getLogger(__name__)
