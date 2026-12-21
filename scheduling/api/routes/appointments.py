@@ -24,7 +24,7 @@ appointment_bp = Blueprint('appointments', __name__)
 def log_appointment_request():
     print(f'{request.method} {request.path}')
 def create_appointment_reminders(session, appointment, patient, slot):
-    """Create email and SMS reminders based on patient consent."""
+    """Create email reminders based on patient consent."""
 
     appointment_at = slot.start_at
 
@@ -39,6 +39,7 @@ def create_appointment_reminders(session, appointment, patient, slot):
     if reminder_at < current_time:
         reminder_at = current_time
 
+    # Create email reminder only.
     if patient.consent_email and patient.email:
         email_reminder = Reminder(
             reminder_id=str(uuid4()),
@@ -52,20 +53,6 @@ def create_appointment_reminders(session, appointment, patient, slot):
         )
 
         session.add(email_reminder)
-
-    if patient.consent_sms and patient.mobile_e164:
-        sms_reminder = Reminder(
-            reminder_id=str(uuid4()),
-            appt_id=appointment.appt_id,
-            channel="sms",
-            recipient_email=None,
-            scheduled_at=reminder_at,
-            appointment_at=appointment_at,
-            status="queued",
-            attempts=0
-        )
-
-        session.add(sms_reminder)
 
 def appointment_to_dict(appointment):
     return {

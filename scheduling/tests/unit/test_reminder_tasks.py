@@ -96,3 +96,37 @@ class TestReminderTasks(unittest.TestCase):
             self.engine,
             "reminder-2"
         )
+    @patch("scheduling.jobs.tasks.reminder_tasks.mark_reminder_cancelled")
+    @patch("scheduling.jobs.tasks.reminder_tasks.mark_reminder_failed")
+    @patch("scheduling.jobs.tasks.reminder_tasks.claim_due_reminders")
+    @patch("scheduling.jobs.tasks.reminder_tasks.get_engine")
+    @patch("scheduling.jobs.tasks.reminder_tasks.send_gmail")
+    def test_cancels_sms_reminders_without_sending(
+        self, send_email, get_engine, claim_due,
+        mark_failed, mark_cancelled
+    ):
+        engine = object()
+        get_engine.return_value = engine
+
+        sms_reminder = dict(
+            self.reminder,
+            reminder_id="reminder-sms-1",
+            channel="sms"
+        )
+
+        claim_due.return_value = [sms_reminder]
+
+        result = process_due_reminders()
+
+        self.assertEqual(
+            result,
+            {"claimed": 1, "sent": 0, "failed": 0, "cancelled": 1}
+        )
+
+        mark_cancelled.assert_called_once_with(
+            engine,
+            "reminder-sms-1"
+        )
+
+        send_email.assert_not_called()
+        mark_failed.assert_not_called()

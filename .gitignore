@@ -11,3 +11,8 @@ __pycache__/
 
 # PyCharm settings
 .idea/
+# Google OAuth credentials
+scheduling/credentials/
+# Google OAuth credentials
+/credentials/
+scheduling/credentials/
