@@ -129,3 +129,34 @@ def get_provider(provider_id):
         "specialty": provider.specialty,
         "clinic_id": provider.clinic_id
     }, 200
+
+@provider_bp.put("/<string:provider_id>")
+def update_provider(provider_id):
+    data = request.get_json(silent=True)
+
+    if not data:
+        return {"error": "JSON body is required"}, 400
+
+    provider = db.session.get(ProviderModel, provider_id)
+
+    if provider is None:
+        return {"error": "Provider not found"}, 404
+
+    if "name" in data:
+        provider.name = data["name"]
+
+    if "specialty" in data:
+        provider.specialty = data["specialty"]
+
+    if "clinic_id" in data:
+        provider.clinic_id = data["clinic_id"]
+
+    if "active" in data:
+        provider.active = data["active"]
+
+    db.session.commit()
+
+    return {
+        "message": "Provider updated successfully",
+        "provider_id": provider.provider_id
+    }, 200

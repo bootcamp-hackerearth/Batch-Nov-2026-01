@@ -181,3 +181,53 @@ def login_patient():
         "token_type": "Bearer",
         "patient_id": patient.patient_id,
     }, 200
+
+
+@patient_bp.put("/<string:patient_id>")
+def update_patient(patient_id):
+    patient = db.session.get(PatientModel, patient_id)
+
+    if patient is None:
+        return {"error": "Patient not found"}, 404
+
+    data = request.get_json(silent=True)
+
+    if not data:
+        return {"error": "JSON request body is required"}, 400
+
+    try:
+        if "full_name" in data:
+            patient.full_name = data["full_name"].strip()
+
+        if "dob" in data:
+            patient.dob = date.fromisoformat(data["dob"])
+
+        if "mrn" in data:
+            patient.mrn = data["mrn"]
+
+        if "mobile_e164" in data:
+            patient.mobile_e164 = data["mobile_e164"]
+
+        if "email" in data:
+            patient.email = data["email"]
+
+        if "consent_sms" in data:
+            patient.consent_sms = data["consent_sms"]
+
+        if "consent_email" in data:
+            patient.consent_email = data["consent_email"]
+
+        db.session.commit()
+
+        return {
+            "message": "Patient updated successfully",
+            "patient_id": patient.patient_id
+        }, 200
+
+    except ValueError:
+        db.session.rollback()
+        return {"error": "Invalid date. Use YYYY-MM-DD"}, 400
+
+    except Exception:
+        db.session.rollback()
+        return {"error": "Unable to update patient"}, 500
