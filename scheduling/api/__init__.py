@@ -16,6 +16,7 @@ from scheduling.api.routes.reminders import reminder_bp
 from scheduling.api.routes.audit_logs import audit_log_bp
 from scheduling.api.routes.google_oauth import google_oauth_bp
 from scheduling.api.routes.dev_routes import dev_bp
+from scheduling.api.routes.fhir import fhir_bp
 from scheduling.config import config
 from scheduling.jobs.celery_app import celery_init_app
 
@@ -63,6 +64,7 @@ def create_app(config_name=None) -> Flask:
     app.register_blueprint(audit_log_bp, url_prefix='/api/v1/audit-logs')
 
     app.register_blueprint(google_oauth_bp, url_prefix='/oauth/google')
+    app.register_blueprint(fhir_bp, url_prefix='/fhir')
 
     if app.config.get("ENVIRONMENT") == "dev":
         app.register_blueprint(dev_bp, url_prefix="/api/dev")
