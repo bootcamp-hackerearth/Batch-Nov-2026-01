@@ -61,7 +61,7 @@ def list_users():
 
 
 @auth_bp.post("/users")
-@role_required("admin")
+@role_required("admin","patient")
 def create_user():
     payload = request.get_json(silent=True) or {}
     email = payload.get("email")

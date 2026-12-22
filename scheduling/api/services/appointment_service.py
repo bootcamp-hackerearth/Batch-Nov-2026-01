@@ -9,6 +9,8 @@ from scheduling.api.models.patient import Patient
 from scheduling.api.models.reminder import Reminder
 from scheduling.api.models.slot import Slot
 
+from scheduling.jobs.tasks.email_tasks import send_email
+from scheduling.jobs.tasks.sms_tasks import send_sms_msg
 
 class AppointmentConflict(ValueError):
     pass
@@ -71,6 +73,20 @@ class AppointmentService:
         for reminder_channel, eligible in scheduled_times.items():
             if not eligible:
                 continue
+
+            if reminder_channel == "email":
+                send_email.delay(
+                    recipient = patient.email,
+                    subject = "Appointment Booked Successfully",
+                    body = f"Your Appointment scheduled at: {slot.start_at} is booked Successfully."
+                )
+
+            if reminder_channel == "sms":
+                send_sms_msg.delay(
+                    recipients = [patient.mobile_e164],
+                    message = f"Your Appointment scheduled at: {slot.start_at} is booked Successfully."
+                )
+
             for offset in (timedelta(hours=24), timedelta(hours=2)):
                 scheduled_at = slot.start_at - offset
                 if scheduled_at < now:

@@ -10,8 +10,7 @@ class ProviderService:
 
     def create(self, provider: Provider) -> Provider:
         self.session.add(provider)
-        self.session.commit()
-        self.session.refresh(provider)
+        self.session.flush()
         return provider
 
     def get(self, provider_id: str) -> Provider | None:

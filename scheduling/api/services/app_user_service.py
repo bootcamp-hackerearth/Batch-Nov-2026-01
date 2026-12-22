@@ -16,8 +16,7 @@ class AppUserService:
             role=role,
         )
         self.session.add(user)
-        self.session.commit()
-        self.session.refresh(user)
+        self.session.flush()
         return user
 
     def get(self, user_id: int) -> AppUser | None:

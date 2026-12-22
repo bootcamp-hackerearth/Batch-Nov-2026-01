@@ -10,8 +10,7 @@ class PatientService:
 
     def create(self, patient: Patient) -> Patient:
         self.session.add(patient)
-        self.session.commit()
-        self.session.refresh(patient)
+        self.session.flush()
         return patient
 
     def get(self, patient_id: str) -> Patient | None:

@@ -6,6 +6,7 @@ from scheduling.api.auth import role_required
 from scheduling.api.database import get_session
 from scheduling.api.errors import ApiError
 from scheduling.api.models.provider import Provider
+from scheduling.api.services.app_user_service import AppUserService
 from scheduling.api.services.provider_service import ProviderService
 from scheduling.api.serialization import serialize_model
 
@@ -28,21 +29,32 @@ def get_providers():
 @role_required("admin")
 def create_provider():
     payload = request.get_json(silent=True) or {}
-    required = ("name", "specialty", "clinic_id")
+    required = ("name", "email", "password", "specialty", "clinic_id")
     if any(not payload.get(field) for field in required):
-        raise ApiError("name, specialty, and clinic_id are required")
-    provider = Provider(
-        provider_id=str(uuid4()),
-        name=payload["name"],
-        specialty=payload["specialty"],
-        clinic_id=payload["clinic_id"],
-        active=bool(payload.get("active", True)),
-        user_id=payload.get("user_id"),
-    )
+        raise ApiError("name, email, password, specialty, and clinic_id are required")
+
     session = get_session()
+
     try:
-        created = ProviderService(session).create(provider)
+        with session.begin():
+            app_puser = AppUserService(session).create(payload["email"], payload["password"], "provider")
+
+            session.flush()
+            provider = Provider(
+                provider_id=str(uuid4()),
+                name=payload["name"],
+                specialty=payload["specialty"],
+                clinic_id=payload["clinic_id"],
+                active=bool(payload.get("active", True)),
+                user_id=app_puser.user_id,
+            )
+            
+            created = ProviderService(session).create(provider)
+        
         return jsonify(serialize_model(created)), 201
+    except Exception:
+        raise
+        
     finally:
         session.close()
 
